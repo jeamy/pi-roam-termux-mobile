@@ -1,4 +1,4 @@
-import json, pathlib, subprocess, sys, unittest
+import json, pathlib, subprocess, sys, tempfile, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / 'scripts'))
 import patches
 
@@ -33,6 +33,16 @@ class Strings(unittest.TestCase):
     def test_a_whole_string_is_replaced_in_place(self):
         data, count = patches.replace_string(b'x\0/long/path\0/long/path/more\0', b'/long/path', b'/s')
         self.assertEqual((data, count), (b'x\0/s' + b'\0' * 9 + b'/long/path/more\0', 1))
+
+    def test_shebangs_are_fixed_behind_links_too(self):
+        with tempfile.TemporaryDirectory() as folder:
+            usr = pathlib.Path(folder)
+            (usr / 'bin').mkdir()
+            (usr / 'lib').mkdir()
+            (usr / 'lib/npm-cli.js').write_bytes(b'#!' + patches.TERMUX + b'/bin/env node\nx')
+            (usr / 'bin/npm').symlink_to('../lib/npm-cli.js')
+            patches.fix_shebangs(usr)
+            self.assertEqual((usr / 'bin/npm').read_bytes(), b'#!/usr/bin/env node\nx')
 
 
 if __name__ == '__main__':

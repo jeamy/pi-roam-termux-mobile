@@ -50,11 +50,17 @@ def patch_termux(usr):
     for name in ['bin/sshd', 'libexec/sshd-session', 'libexec/sshd-auth']:
         patch_binary(usr / name, [(TERMUX + b'/bin/bash', b'/system/bin/sh')])
     patch_binary(usr / 'bin/bash', [(TERMUX + b'/etc/profile', b'/dev/null'), (TERMUX + b'/etc/bash.bashrc', b'/dev/null')])
-    # termux-exec maps /usr/bin to our prefix, but never Termux's own path
-    for path in (usr / 'bin').iterdir():
-        if path.is_symlink() or not path.is_file():
-            continue
-        data = path.read_bytes()
-        prefix = b'#!' + TERMUX + b'/bin/'
-        if data.startswith(prefix):
-            path.write_bytes(b'#!/usr/bin/' + data[len(prefix):])
+    fix_shebangs(usr)
+
+
+def fix_shebangs(usr):
+    """termux-exec maps /usr/bin to our prefix, but never Termux's own path. Links count too: npm is one into lib/."""
+    prefix = b'#!' + TERMUX + b'/bin/'
+    for folder in ['bin', 'libexec/git-core']:
+        for path in (usr / folder).iterdir() if (usr / folder).is_dir() else []:
+            path = path.resolve()
+            if not path.is_file() or not path.is_relative_to(usr.resolve()):
+                continue
+            data = path.read_bytes()
+            if data.startswith(prefix):
+                path.write_bytes(b'#!/usr/bin/' + data[len(prefix):])

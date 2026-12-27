@@ -3,7 +3,7 @@
 Pi Roam als Android-App: Der Server läuft auf dem Telefon in einem Foreground-Service, die WebView zeigt Roams eigene
 Oberfläche. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
 
-**Stand 0.2.0: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert.
+**Stand 0.2.3: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert.
 
 ## Was drin ist
 
@@ -14,7 +14,7 @@ Der Server lauscht nur auf `127.0.0.1:8798`. Die App meldet sich mit Roams einma
 
 ## Einstellungen
 
-Über die Benachrichtigung „Pi Roam“ → **Einstellungen** oder langes Drücken auf das App-Symbol.
+Über das App-Symbol **Roam-Einstellungen** oder die Benachrichtigung „Pi Roam“.
 
 **Lokal/zentral:** Die App zeigt das Roam auf dem Telefon oder das auf einem anderen Rechner. Dorthin baut sie einen
 SSH-Tunnel (`127.0.0.1:8799` auf beiden Seiten; Roam nimmt nur Seiten unter seinem eigenen Port an). Am anderen Roam
@@ -61,5 +61,5 @@ behält alte Paketversionen nicht: Fehlt eine, `scripts/lock-termux.py` ausführ
 ## Offen
 
 - Verhalten bei ausgeschaltetem Display über Stunden (MIUI, Phantom-Process-Killer ab Android 12)
-- SSH-Zugang und Tunnel auf dem Telefon selbst sind noch ungetestet (Einstellungen nur am PC geprüft)
+- SSH-Zugang über NetBird vom PC (bisher über ADB geprüft: Befehle, Dateien, Terminal über pi-env)
 - Downloads aus der WebView

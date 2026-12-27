@@ -145,7 +145,7 @@ final class Ssh {
                 "AllowUsers " + user(), "DisableForwarding yes", "PermitUserRC no", "LoginGraceTime 20", "MaxAuthTries 3",
                 "SshdSessionPath " + usr + "/libexec/sshd-session", "SshdAuthPath " + usr + "/libexec/sshd-auth",
                 "SetEnv LD_LIBRARY_PATH=" + usr + "/lib", "ForceCommand . '" + file("shell.sh") + "'",
-                "ClientAliveInterval 60", "PrintMotd no", "PrintLastLog no", ""));
+                "ClientAliveInterval 60", "PrintMotd no", ""));
     }
 
     /** What the other machine's ~/.ssh/authorized_keys needs: this phone may open the tunnel there and nothing else. */

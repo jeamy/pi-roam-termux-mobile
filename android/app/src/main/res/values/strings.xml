@@ -38,4 +38,5 @@
     <string name="no_vpn">no VPN connected</string>
     <string name="off">off</string>
     <string name="not_ready">Pi Roam is still being set up</string>
+    <string name="settings_app">Roam settings</string>
 </resources>
