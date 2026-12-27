@@ -16,12 +16,21 @@ final class Settings {
     Settings(Context context) { store = context.getSharedPreferences("settings", Context.MODE_PRIVATE); }
 
     /** Shows the Roam on another machine instead of this phone's. */
-    boolean central() { return store.getBoolean("central", false) && target() != null; }
+    boolean central() { return store.getBoolean("central", false) && paired(); }
+
+    /** A machine was paired (Ssh.pair): the tunnel to it is kept, whichever Roam shows. */
+    boolean paired() { return !pairedKey().isEmpty() && target() != null; }
+
+    /** The key the paired machine works on this phone with. */
+    String pairedKey() { return store.getString("pairedKey", ""); }
+
+    /** Lets the paired machine work on this phone, through the tunnel. */
+    boolean back() { return paired() && store.getBoolean("back", true); }
 
     /** Runs a Roam on this phone; always while it is the one shown. */
     boolean local() { return !central() || store.getBoolean("local", true); }
 
-    /** Lets machines with a key in keys() work on this phone over SSH. */
+    /** Lets machines with a key in keys() work on this phone over the VPN. */
     boolean access() { return store.getBoolean("access", false) && !keys().isEmpty(); }
 
     String keys() { return store.getString("keys", ""); }

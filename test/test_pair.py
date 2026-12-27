@@ -1,0 +1,112 @@
+"""pair.sh and the tunnel's rules against a real sshd on loopback, in a home of its own."""
+import getpass, os, pathlib, shutil, socket, subprocess, tempfile, time, unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCRIPT = (ROOT / 'android/app/src/main/assets/pair.sh').read_text()
+SSHD = shutil.which('sshd') or '/usr/sbin/sshd'
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+def open_port(port):
+    with socket.socket() as s:
+        s.settimeout(1)
+        return s.connect_ex(('127.0.0.1', port)) == 0
+
+
+@unittest.skipUnless(pathlib.Path(SSHD).exists(), 'no sshd')
+class Pair(unittest.TestCase):
+    def setUp(self):
+        self.dir = pathlib.Path(tempfile.mkdtemp(prefix='pair'))
+        self.home, self.back, self.children = self.dir / 'home', free_port(), []
+        (self.home / '.ssh').mkdir(parents=True)
+        for name in ['host', 'phone', 'phonehost', 'other']:
+            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', self.dir / name], check=True)
+        (self.home / '.ssh/authorized_keys').write_text('ssh-ed25519 AAAAother someone')  # no newline at its end
+        (self.home / '.ssh/config').write_text('User global\nHost old\n\tPort 1\n')
+
+    def tearDown(self):
+        for child in self.children:
+            child.kill()
+            child.wait()
+        shutil.rmtree(self.dir)
+
+    def pub(self, name):
+        return ' '.join((self.dir / f'{name}.pub').read_text().split()[:2])
+
+    def pair(self):
+        # the tests must not take the port a real phone may be using here
+        script = SCRIPT.replace('8022', str(self.back)).replace('for roam in pi-roam "$HOME/.local/bin/pi-roam"', 'for roam in none')
+        values = f"phone_key='{self.pub('phone')} pi-roam-phone'\nphone_user='u0_a1'\nphone_host='{self.pub('phonehost')}'\n"
+        return subprocess.run(['sh', '-s'], input=values + script, text=True, capture_output=True, check=True,
+                              env={**os.environ, 'HOME': str(self.home)}).stdout
+
+    def serve(self):
+        self.port = free_port()
+        # the forced command runs with the account's real home: point it at the test's
+        keys = (self.home / '.ssh/authorized_keys').read_text().replace('sh .ssh/', f'HOME={self.home} sh {self.home}/.ssh/')
+        (self.dir / 'keys').write_text(keys)
+        (self.dir / 'sshd').write_text(f'ListenAddress 127.0.0.1\nPort {self.port}\nHostKey {self.dir}/host\nPidFile none\n'
+                                       f'AuthorizedKeysFile {self.dir}/keys\nStrictModes no\nUsePAM no\nPasswordAuthentication no\n')
+        self.children.append(subprocess.Popen([SSHD, '-D', '-e', '-f', self.dir / 'sshd'], stderr=subprocess.DEVNULL))
+        for _ in range(50):
+            if open_port(self.port):
+                return
+            time.sleep(.1)
+
+    def ssh(self, *arguments):
+        return ['ssh', '-F', '/dev/null', '-T', '-i', str(self.dir / 'phone'), '-p', str(self.port), '-o', 'IdentitiesOnly=yes',
+                '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR',
+                '-o', 'ExitOnForwardFailure=yes', *arguments]
+
+    def hold(self, *forwards):
+        child = subprocess.Popen(self.ssh(*forwards, f'{getpass.getuser()}@127.0.0.1', 'hold'), stdin=subprocess.PIPE,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        self.children.append(child)
+        self.addCleanup(child.stderr.close)
+        self.addCleanup(child.stdin.close)
+        time.sleep(1.5)
+        return child
+
+    def test_files(self):
+        first = self.pair()
+        self.assertRegex(first, r'^PAIRED 8799 ssh-ed25519 \S+ pi-roam@')
+        self.assertEqual(self.pair(), first, 'pairing again keeps the key')
+        lines = (self.home / '.ssh/authorized_keys').read_text().splitlines()
+        self.assertEqual(lines[0], 'ssh-ed25519 AAAAother someone')
+        self.assertEqual(len(lines), 2)
+        self.assertEqual((self.home / '.ssh/config').read_text().count('Include'), 1)
+        shown = lambda host: subprocess.check_output(['ssh', '-G', '-F', self.dir / 'config', host], text=True)
+        (self.dir / 'config').write_text((self.home / '.ssh/config').read_text().replace('~', str(self.home)))
+        self.assertIn('user u0_a1\n', shown('pi-roam-phone'))
+        self.assertIn('user global\n', shown('elsewhere'), 'options before the first Host still count everywhere')
+
+    def test_the_key_may_only_hold_the_tunnel(self):
+        self.pair()
+        self.serve()
+        run = lambda *a: subprocess.run(self.ssh(f'{getpass.getuser()}@127.0.0.1', *a), stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        self.assertEqual((run('echo', 'in').returncode, run('echo', 'in').stdout), (1, ''))
+        self.assertEqual(run().returncode, 1)
+        other = self.hold('-R', f'127.0.0.1:{free_port()}:127.0.0.1:1')
+        self.assertIsNotNone(other.poll(), 'another port may not be opened')
+
+    def test_a_dead_tunnel_is_freed(self):
+        self.pair()
+        self.serve()
+        way = ['-R', f'127.0.0.1:{self.back}:127.0.0.1:{self.port}']
+        first = self.hold(*way)
+        self.assertIsNone(first.poll())
+        self.assertTrue(open_port(self.back))
+        first.send_signal(19)  # stopped: as a phone that lost its network
+        self.assertIsNotNone(self.hold(*way).poll(), 'its port is still taken')
+        subprocess.run(self.ssh(f'{getpass.getuser()}@127.0.0.1', 'free'), stdin=subprocess.DEVNULL, check=True)
+        time.sleep(.5)
+        self.assertIsNone(self.hold(*way).poll(), 'the next one gets it')
+
+
+if __name__ == '__main__':
+    unittest.main()

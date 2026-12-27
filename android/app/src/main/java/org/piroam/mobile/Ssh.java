@@ -13,11 +13,14 @@ import java.io.IOException;
 import java.net.Inet4Address;
 
 /**
- * SSH both ways, each one program kept running by the service's looks:
- * the access lets another Roam use this phone as a machine; the tunnel brings another Roam's page to this phone.
+ * SSH both ways, each one program kept running by the service's looks.
  *
- * The access listens on the VPN's address alone (NetBird, Tailscale), never on Wi-Fi, takes keys only, and stops while
- * there is no VPN. Whoever has such a key works as this app: with all of this phone's Roam, nothing else of the phone.
+ * The tunnel is this phone's connection to the machine it was paired with. It carries that machine's Roam here and, on
+ * the way back, that machine's work on this phone: port 8022 there, on its loopback, is the access here.
+ *
+ * The access is an sshd on this phone's loopback for the way back, and on the VPN's address (NetBird, Tailscale) where
+ * a person let other machines in; never on Wi-Fi. It takes keys only. Whoever has one works as this app: with all of
+ * this phone's Roam, nothing else of the phone.
  */
 final class Ssh {
     static final int PORT = 8022;
@@ -54,7 +57,7 @@ final class Ssh {
             if (process != null || now < next) return;
             log().getParentFile().mkdirs();
             process = runtime.program(log(), command).start();
-            process.getOutputStream().close();
+            // its input stays open: the tunnel ends with it, so also when Android ends this app
             running = settings;
             since = now;
             runtime.log(name + " started");
@@ -83,24 +86,78 @@ final class Ssh {
     }
 
     void tend(Settings settings) throws IOException, InterruptedException {
-        String address = settings.access() ? vpnAddress() : null;
-        if (address == null) access.stop();
+        String vpn = settings.access() ? vpnAddress() : null;
+        String listen = (vpn == null ? "" : "ListenAddress " + vpn + "\n") + (settings.back() ? "ListenAddress 127.0.0.1\n" : "");
+        String keys = (settings.access() ? settings.keys() : "") + (settings.back() ? settings.pairedKey() + "\n" : "");
+        if (listen.isEmpty()) access.stop();
         else {
-            configureAccess(address, settings.keys());
-            access.tend(address + settings.keys() + runtime.usr(), runtime.usr() + "/bin/sshd", "-D", "-e", "-f", file("sshd_config"));
+            configureAccess(listen, keys);
+            access.tend(listen + keys + runtime.usr(), runtime.usr() + "/bin/sshd", "-D", "-e", "-f", file("sshd_config"));
         }
-        if (!settings.central()) tunnel.stop();
-        else {
-            Settings.Target target = settings.target();
-            String forward = "127.0.0.1:" + settings.port() + ":127.0.0.1:" + settings.port();
-            publicKey();
-            tunnel.tend(target.user + "@" + target.host + ":" + target.port + " " + forward, runtime.usr() + "/bin/ssh",
-                    "-F", "/dev/null", "-N", "-T", "-L", forward, "-i", file("id"), "-p", String.valueOf(target.port),
-                    "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
-                    "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" + file("known_hosts"),
-                    "-o", "GlobalKnownHostsFile=/dev/null", "-o", "ConnectTimeout=15",
-                    "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3", target.user + "@" + target.host);
+        if (!settings.paired()) { tunnel.stop(); return; }
+        Settings.Target target = settings.target();
+        // a connection this phone lost with its network still holds the port there: have it ended
+        if (!tunnel.alive() && tunnel.lastLine().contains("remote port forwarding failed")) {
+            try { runtime.output(20, connect(target, new String[0], "free")); } catch (IOException ignored) { }
         }
+        String here = "127.0.0.1:" + settings.port(), access = "127.0.0.1:" + PORT;
+        String[] ways = settings.back() ? new String[] {"-L", here + ":" + here, "-R", access + ":" + access} : new String[] {"-L", here + ":" + here};
+        String[] command = connect(target, ways, "hold");
+        tunnel.tend(String.join(" ", command), command);
+    }
+
+    private String[] connect(Settings.Target target, String[] ways, String what) throws IOException {
+        java.util.List<String> command = options(target, "BatchMode=yes", "ExitOnForwardFailure=yes",
+                "ServerAliveInterval=30", "ServerAliveCountMax=2", "PreferredAuthentications=publickey");
+        java.util.Collections.addAll(command, "-i", file("id"));
+        java.util.Collections.addAll(command, ways);
+        java.util.Collections.addAll(command, target.user + "@" + target.host, what);
+        return command.toArray(new String[0]);
+    }
+
+    private java.util.List<String> options(Settings.Target target, String... more) throws IOException {
+        java.util.List<String> command = new java.util.ArrayList<>(java.util.Arrays.asList(runtime.usr() + "/bin/ssh",
+                "-F", "/dev/null", "-T", "-p", String.valueOf(target.port), "-o", "IdentitiesOnly=yes",
+                "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" + file("known_hosts"),
+                "-o", "GlobalKnownHostsFile=/dev/null", "-o", "ConnectTimeout=15"));
+        for (String option : more) java.util.Collections.addAll(command, "-o", option);
+        return command;
+    }
+
+    static final class Pairing {
+        final int port;
+        /** The key that machine works here with; its Roam's one-time sign-in link, or null. */
+        final String key, link;
+
+        Pairing(int port, String key, String link) { this.port = port; this.key = key; this.link = link; }
+    }
+
+    /** Pairs with a machine whose host key a person trusted: signs in once by password and runs assets/pair.sh there. */
+    Pairing pair(Settings.Target target, String password) throws IOException, InterruptedException {
+        String host = key("host"), values = "phone_key='" + key("id") + "'\nphone_user='" + user() + "'\nphone_host='"
+                + host.substring(0, host.lastIndexOf(' ')) + "'\n";
+        File script = new File(folder(), "pair.sh"), ask = new File(folder(), "ask.sh");
+        Runtime.write(script, values + runtime.asset("pair.sh"));
+        Runtime.write(ask, "#!/system/bin/sh\nprintf '%s\\n' \"$PI_ROAM_PASSWORD\"\n");
+        ask.setExecutable(true, true);
+        java.util.Map<String, String> env = new java.util.HashMap<>();
+        env.put("SSH_ASKPASS", ask.getPath());
+        env.put("SSH_ASKPASS_REQUIRE", "force");
+        env.put("PI_ROAM_PASSWORD", password);
+        java.util.List<String> command = options(target, "PubkeyAuthentication=no", "NumberOfPasswordPrompts=1",
+                "PreferredAuthentications=password,keyboard-interactive");
+        java.util.Collections.addAll(command, target.user + "@" + target.host, "sh -s");
+        String said;
+        try {
+            said = runtime.output(60, script, env, command.toArray(new String[0]));
+        } finally {
+            script.delete();
+            ask.delete();
+        }
+        java.util.regex.Matcher paired = java.util.regex.Pattern.compile("(?m)^PAIRED ([0-9]{1,5}) (ssh-ed25519 .+)$").matcher(said);
+        java.util.regex.Matcher link = java.util.regex.Pattern.compile("(?m)^LINK (\\S+)$").matcher(said);
+        if (!paired.find() || Settings.parseKeys(paired.group(2)) == null) throw new IOException(said);
+        return new Pairing(Integer.parseInt(paired.group(1)), paired.group(2).trim(), link.find() ? link.group(1) : null);
     }
 
     boolean accessible() { return access.alive(); }
@@ -128,7 +185,7 @@ final class Ssh {
         return "u" + uid / 100_000 + "_a" + (uid % 100_000 - 10_000);
     }
 
-    private void configureAccess(String address, String keys) throws IOException, InterruptedException {
+    private void configureAccess(String listen, String keys) throws IOException, InterruptedException {
         key("host");
         String usr = runtime.usr();
         Runtime.write(new File(folder(), "authorized_keys"), keys);
@@ -137,7 +194,7 @@ final class Ssh {
                 + "if [ -n \"$SSH_ORIGINAL_COMMAND\" ]; then exec '" + usr + "/bin/bash' -c \"$SSH_ORIGINAL_COMMAND\"; fi\n"
                 + "exec '" + usr + "/bin/bash' -l\n");
         Runtime.write(new File(folder(), "sshd_config"), String.join("\n",
-                "ListenAddress " + address, "Port " + PORT, "HostKey " + file("host"), "PidFile none",
+                listen + "Port " + PORT, "HostKey " + file("host"), "PidFile none",
                 "AuthorizedKeysFile " + file("authorized_keys"),
                 // it checks every parent's owner, and Android's /data/data belongs to system; ours is 0700
                 "StrictModes no",
@@ -147,14 +204,6 @@ final class Ssh {
                 "SetEnv LD_LIBRARY_PATH=" + usr + "/lib", "ForceCommand . '" + file("shell.sh") + "'",
                 "ClientAliveInterval 60", "PrintMotd no", ""));
     }
-
-    /** What the other machine's ~/.ssh/authorized_keys needs: this phone may open the tunnel there and nothing else. */
-    String tunnelKeyLine(int port) throws IOException, InterruptedException {
-        // restrict alone still lets the key run commands
-        return "restrict,command=\"/bin/false\",port-forwarding,permitopen=\"127.0.0.1:" + port + "\" " + publicKey();
-    }
-
-    private String publicKey() throws IOException, InterruptedException { return key("id"); }
 
     private synchronized String key(String name) throws IOException, InterruptedException {
         File key = new File(folder(), name), shown = new File(folder(), name + ".pub");

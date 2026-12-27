@@ -29,6 +29,8 @@ public final class MainActivity extends Activity implements RoamService.Listener
     private static final int FILES = 1;
 
     private WebView web;
+    private TextView phone, other, dot;
+    private String pending; // a sign-in link, until the tunnel is up
     private LinearLayout status;
     private TextView words;
     private Button start;
@@ -69,13 +71,60 @@ public final class MainActivity extends Activity implements RoamService.Listener
         words.setTextColor(Color.WHITE);
 
         FrameLayout both = new FrameLayout(this);
-        both.setFitsSystemWindows(true);
         both.addView(web);
         both.addView(status);
-        setContentView(both);
+        LinearLayout whole = new LinearLayout(this);
+        whole.setOrientation(LinearLayout.VERTICAL);
+        whole.setFitsSystemWindows(true);
+        whole.addView(bar());
+        whole.addView(both, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(whole);
+        take(getIntent());
 
         RoamService.start(this);
         askOnce();
+    }
+
+    /** The app's own row above Roam's page: which Roam shows, how it stands, the app's settings. */
+    private View bar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(0xFF1B1B1F);
+        phone = item(getString(R.string.phone));
+        phone.setOnClickListener(v -> show(false));
+        other = item(getString(R.string.computer));
+        other.setOnClickListener(v -> show(true));
+        dot = item("●");
+        dot.setClickable(false);
+        TextView gear = item("⚙");
+        gear.setTextSize(20);
+        gear.setContentDescription(getString(R.string.settings));
+        gear.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        bar.addView(phone);
+        bar.addView(other);
+        bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        bar.addView(dot);
+        bar.addView(gear);
+        return bar;
+    }
+
+    private TextView item(String text) {
+        float unit = getResources().getDisplayMetrics().density;
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(15);
+        view.setTextColor(0xFFB8B8C0);
+        view.setGravity(Gravity.CENTER);
+        view.setMinWidth((int) (48 * unit));
+        view.setPadding((int) (14 * unit), 0, (int) (14 * unit), 0);
+        view.setLayoutParams(new LinearLayout.LayoutParams(-2, (int) (44 * unit)));
+        return view;
+    }
+
+    private void show(boolean central) {
+        Settings settings = new Settings(this);
+        if (central && !settings.paired()) startActivity(new Intent(this, SettingsActivity.class));
+        else if (central != settings.central()) RoamService.show(this, central);
     }
 
     /** Android stops background work of apps it optimizes: ask for the exception, and for notifications, once. */
@@ -93,19 +142,45 @@ public final class MainActivity extends Activity implements RoamService.Listener
 
     @Override
     public void changed(RoamService.State state, String detail) {
-        String origin = new Settings(this).origin();
+        Settings settings = new Settings(this);
+        String origin = settings.origin();
+        for (TextView view : new TextView[] {phone, other}) {
+            boolean chosen = (view == other) == settings.central();
+            view.setTextColor(chosen ? Color.WHITE : 0xFF8A8A94);
+            view.setTypeface(null, chosen ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            view.setSelected(chosen);
+        }
+        boolean broken = state == RoamService.State.FAILED || state == RoamService.State.STOPPED;
+        dot.setTextColor(state == RoamService.State.RUNNING ? 0xFF4CAF6E : broken ? 0xFFE05555 : 0xFFE0A030);
+        dot.setContentDescription(getString(text(state, settings)));
         boolean running = state == RoamService.State.RUNNING;
-        if (running && !origin.equals(loaded)) { loaded = origin; web.loadUrl(origin + "/"); }
+        if (running && pending != null && pending.startsWith(origin + "/")) {
+            loaded = origin;
+            web.loadUrl(pending);
+            pending = null;
+        } else if (running && !origin.equals(loaded)) {
+            loaded = origin;
+            web.loadUrl(origin + "/");
+        }
         // a page once shown stays through a short restart: Roam's page connects again by itself
         boolean page = running || (origin.equals(loaded)
                 && (state == RoamService.State.STARTING || state == RoamService.State.CONNECTING));
         status.setVisibility(page ? View.GONE : View.VISIBLE);
         if (state == RoamService.State.STOPPED || state == RoamService.State.FAILED) loaded = null;
         start.setVisibility(state == RoamService.State.STOPPED || state == RoamService.State.FAILED ? View.VISIBLE : View.GONE);
-        int text = state == RoamService.State.INSTALLING ? R.string.installing : state == RoamService.State.STOPPED ? R.string.stopped
-                : state == RoamService.State.CONNECTING ? R.string.connecting
-                : state == RoamService.State.FAILED ? R.string.failed : R.string.starting;
+        int text = text(state, settings);
         words.setText(detail.isEmpty() ? getString(text) : getString(text) + "\n\n" + detail);
+    }
+
+    private static int text(RoamService.State state, Settings settings) {
+        switch (state) {
+            case INSTALLING: return R.string.installing;
+            case STARTING: return R.string.starting;
+            case CONNECTING: return R.string.connecting;
+            case STOPPED: return R.string.stopped;
+            case FAILED: return R.string.failed;
+            default: return settings.central() ? R.string.connected : R.string.running;
+        }
     }
 
     /** This phone's person owns this Pi: a page without a sign-in gets a fresh one-time link. */
@@ -124,16 +199,20 @@ public final class MainActivity extends Activity implements RoamService.Listener
         }, "sign-in").start();
     }
 
-    /** Another Roam's one-time link, pasted in the settings: opened through the tunnel. */
+    /** Another Roam's one-time link, from pairing or pasted in the settings: opened through the tunnel. */
     static final String LINK = "link";
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        take(intent);
+    }
+
+    private void take(Intent intent) {
         String link = intent.getStringExtra(LINK);
         if (link == null || !isPi(Uri.parse(link))) return;
-        loaded = new Settings(this).origin();
-        web.loadUrl(link);
+        intent.removeExtra(LINK);
+        pending = link;
     }
 
     private boolean isPi(Uri uri) {

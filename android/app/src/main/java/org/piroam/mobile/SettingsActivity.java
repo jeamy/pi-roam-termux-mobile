@@ -2,8 +2,6 @@ package org.piroam.mobile;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -14,24 +12,23 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** Which Roam the app shows, the tunnel to another machine's, and the SSH access to this phone. */
+/** The machine this phone is paired with, and the SSH access for others. */
 public final class SettingsActivity extends Activity {
     private interface Work { void run() throws Exception; }
 
     private Settings settings;
     private Ssh ssh;
     private LinearLayout page;
-    private EditText target, port, link, keys;
-    private TextView keyLine, access;
-    private RadioButton local, central;
-    private final Runnable refresh = this::showAccess;
+    private EditText target, password, link, keys;
+    private TextView access, state;
+    private Button pair;
+    private LinearLayout paired;
+    private final Runnable refresh = this::showState;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -47,44 +44,35 @@ public final class SettingsActivity extends Activity {
         scroll.addView(page);
         setContentView(scroll);
 
-        heading(R.string.show);
-        RadioGroup which = new RadioGroup(this);
-        local = new RadioButton(this);
-        local.setId(View.generateViewId());
-        local.setText(R.string.show_local);
-        central = new RadioButton(this);
-        central.setId(View.generateViewId());
-        central.setText(R.string.show_central);
-        which.addView(local);
-        which.addView(central);
-        page.addView(which);
-        which.check(settings.central() ? central.getId() : local.getId());
-        LinearLayout whole = page, there = new LinearLayout(this);
-        there.setOrientation(LinearLayout.VERTICAL);
-        whole.addView(there);
-        page = there;
+        heading(R.string.pair_title);
+        text(getString(R.string.pair_note));
         target = field(R.string.target, settings.store.getString("target", ""), InputType.TYPE_TEXT_VARIATION_URI);
-        port = field(R.string.port, String.valueOf(settings.port()), InputType.TYPE_CLASS_NUMBER);
-        text(getString(R.string.key_line));
-        keyLine = code();
-        button(R.string.copy, () -> copy(keyLine.getText()));
-        button(R.string.check, this::check);
-        link = field(R.string.link, "", InputType.TYPE_TEXT_VARIATION_URI);
-        button(R.string.open_link, this::openLink);
+        password = field(R.string.password, "", InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pair = button(R.string.pair, this::check);
+        LinearLayout whole = page;
+        paired = new LinearLayout(this);
+        paired.setOrientation(LinearLayout.VERTICAL);
+        whole.addView(paired);
+        page = paired;
+        state = code();
+        CheckBox back = new CheckBox(this);
+        back.setText(R.string.back);
+        back.setChecked(settings.store.getBoolean("back", true));
+        back.setOnCheckedChangeListener((view, on) -> set("back", on));
+        page.addView(back);
         CheckBox keep = new CheckBox(this);
         keep.setText(R.string.keep_local);
         keep.setChecked(settings.store.getBoolean("local", true));
-        keep.setOnCheckedChangeListener((view, on) -> { settings.store.edit().putBoolean("local", on).apply(); RoamService.poke(this); });
+        keep.setOnCheckedChangeListener((view, on) -> set("local", on));
         page.addView(keep);
-        page = whole;
-        there.setVisibility(settings.central() ? View.VISIBLE : View.GONE);
-        which.setOnCheckedChangeListener((group, id) -> {
-            there.setVisibility(id == central.getId() ? View.VISIBLE : View.GONE);
-            // the other machine counts once its key was checked; one checked before is shown again at once
-            boolean on = id == central.getId() && settings.store.getBoolean("trusted", false);
-            settings.store.edit().putBoolean("central", on).apply();
-            RoamService.poke(this);
+        link = field(R.string.link, "", InputType.TYPE_TEXT_VARIATION_URI);
+        button(R.string.open_link, this::openLink);
+        button(R.string.unpair, () -> {
+            settings.store.edit().remove("pairedKey").putBoolean("central", false).apply();
+            RoamService.show(this, false);
+            showState();
         });
+        page = whole;
 
         heading(R.string.access);
         text(getString(R.string.access_note));
@@ -104,11 +92,12 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
-        showAccess();
-        work(() -> {
-            String line = ssh.tunnelKeyLine(settings.port());
-            runOnUiThread(() -> keyLine.setText(line));
-        });
+        showState();
+    }
+
+    private void set(String name, boolean on) {
+        settings.store.edit().putBoolean(name, on).apply();
+        RoamService.poke(this);
     }
 
     private void saveAccess(Switch allow) {
@@ -125,7 +114,9 @@ public final class SettingsActivity extends Activity {
         page.postDelayed(refresh, 2500);
     }
 
-    private void showAccess() {
+    private void showState() {
+        paired.setVisibility(settings.paired() ? View.VISIBLE : View.GONE);
+        state.setText(getString(RoamService.tunnelUp() ? R.string.paired_up : R.string.paired_down, settings.store.getString("target", "")));
         work(() -> {
             String address = RoamService.accessAddress(), print = ssh.hostFingerprint();
             String where = address != null ? address : !settings.access() ? getString(R.string.off)
@@ -134,48 +125,81 @@ public final class SettingsActivity extends Activity {
         });
     }
 
+    /** Has a person compare the machine's host key before the password goes there. */
     private void check() {
-        Settings.Target wanted = Settings.parse(target.getText().toString());
+        String named = target.getText().toString().trim(), secret = password.getText().toString();
+        Settings.Target wanted = Settings.parse(named);
         if (wanted == null) { say(getString(R.string.bad_target)); return; }
-        int there;
-        try { there = Integer.parseInt(port.getText().toString()); } catch (NumberFormatException e) { there = 0; }
-        if (there < 1024 || there > 65535 || there == Runtime.PORT || there == Ssh.PORT) { say(getString(R.string.bad_port)); return; }
-        int number = there;
+        if (secret.isEmpty()) { say(getString(R.string.no_password)); return; }
+        busy(true);
         work(() -> {
-            String line = ssh.tunnelKeyLine(number), found;
+            String found;
             try {
                 found = ssh.scan(wanted);
             } catch (java.io.IOException e) {
-                runOnUiThread(() -> say(getString(R.string.unreachable, wanted.host)));
+                runOnUiThread(() -> { busy(false); say(getString(R.string.unreachable, wanted.host)); });
                 return;
             }
             String print = ssh.fingerprint(found);
             runOnUiThread(() -> {
-                keyLine.setText(line);
+                busy(false);
                 if (isFinishing()) return;
                 new AlertDialog.Builder(this).setMessage(getString(R.string.compare, wanted.host, print))
                         .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(R.string.trust, (dialog, button) -> work(() -> {
-                            ssh.trust(found);
-                            settings.store.edit().putString("target", target.getText().toString().trim()).putInt("port", number)
-                                    .putBoolean("trusted", true).putBoolean("central", true).commit();
-                            RoamService.poke(this);
-                        })).show();
+                        .setPositiveButton(R.string.trust, (dialog, button) -> pair(wanted, named, found, secret)).show();
             });
         });
+    }
+
+    private void pair(Settings.Target wanted, String named, String hostKey, String secret) {
+        busy(true);
+        work(() -> {
+            Ssh.Pairing made;
+            try {
+                ssh.trust(hostKey);
+                made = ssh.pair(wanted, secret);
+            } catch (java.io.IOException e) {
+                String why = String.valueOf(e.getMessage());
+                runOnUiThread(() -> {
+                    busy(false);
+                    password.setText("");
+                    say(why.contains("Permission denied") ? getString(R.string.wrong_password) : getString(R.string.pair_failed, why));
+                });
+                return;
+            }
+            settings.store.edit().putString("target", named).putInt("port", made.port).putString("pairedKey", made.key).commit();
+            runOnUiThread(() -> {
+                busy(false);
+                password.setText("");
+                say(getString(R.string.pair_done));
+                RoamService.show(this, true);
+                showState();
+                if (made.link != null) open(Uri.parse(made.link));
+            });
+        });
+    }
+
+    private void busy(boolean on) {
+        pair.setEnabled(!on);
+        pair.setText(on ? R.string.pairing : R.string.pair);
     }
 
     /** The link names the other Roam by its own address; here the same page is at the tunnel's end. */
     private void openLink() {
         Uri uri = Uri.parse(link.getText().toString().trim());
         String path = String.valueOf(uri.getEncodedPath());
-        if (!settings.central() || uri.getEncodedFragment() == null || !path.startsWith("/_pi-roam/sign-in/")) {
+        if (!settings.paired() || uri.getEncodedFragment() == null || !path.startsWith("/_pi-roam/sign-in/")) {
             say(getString(R.string.bad_link));
             return;
         }
         link.setText("");
+        RoamService.show(this, true);
+        open(uri);
+    }
+
+    private void open(Uri uri) {
         startActivity(new Intent(this, MainActivity.class)
-                .putExtra(MainActivity.LINK, settings.origin() + path + "#" + uri.getEncodedFragment()));
+                .putExtra(MainActivity.LINK, settings.origin() + uri.getEncodedPath() + "#" + uri.getEncodedFragment()));
         finish();
     }
 
@@ -188,11 +212,6 @@ public final class SettingsActivity extends Activity {
                 runOnUiThread(() -> say(String.valueOf(e.getMessage())));
             }
         }, "settings").start();
-    }
-
-    private void copy(CharSequence text) {
-        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Pi Roam", text));
-        say(getString(R.string.copied));
     }
 
     private void say(String text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
@@ -233,10 +252,11 @@ public final class SettingsActivity extends Activity {
         return view;
     }
 
-    private void button(int label, Runnable press) {
+    private Button button(int label, Runnable press) {
         Button view = new Button(this);
         view.setText(label);
         view.setOnClickListener(v -> press.run());
         page.addView(view, new LinearLayout.LayoutParams(-2, -2));
+        return view;
     }
 }

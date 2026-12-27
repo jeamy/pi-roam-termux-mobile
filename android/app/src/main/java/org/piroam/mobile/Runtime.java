@@ -155,9 +155,17 @@ final class Runtime {
 
     /** Runs a program of ours and returns what it printed; an exit code but 0 throws it. */
     String output(long seconds, String... command) throws IOException, InterruptedException {
+        return output(seconds, null, java.util.Collections.emptyMap(), command);
+    }
+
+    /** The same, reading `input` where there is one, with `extra` in its environment. */
+    String output(long seconds, File input, Map<String, String> extra, String... command) throws IOException, InterruptedException {
         File log = File.createTempFile("run", ".out", context.getCacheDir());
         try {
-            Process process = program(log, command).start();
+            ProcessBuilder builder = program(log, command);
+            builder.environment().putAll(extra);
+            if (input != null) builder.redirectInput(input);
+            Process process = builder.start();
             process.getOutputStream().close();
             if (!process.waitFor(seconds, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
@@ -227,6 +235,10 @@ final class Runtime {
     }
 
     private File version(String hash) { return new File(root, "versions/" + (hash == null ? "none" : hash.substring(0, 16))); }
+
+    String asset(String name) throws IOException {
+        try (InputStream in = context.getAssets().open(name)) { return drain(in); }
+    }
 
     private String payloadHash() throws IOException {
         try (InputStream in = context.getAssets().open("payload.sha256")) {

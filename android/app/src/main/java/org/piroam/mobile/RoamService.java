@@ -37,6 +37,7 @@ public final class RoamService extends Service {
     private static final Object POKE = new Object();
     private static boolean poked;
     private static volatile String accessAddress;
+    private static volatile boolean tunnelUp;
 
     private Runtime runtime;
     private Thread keeper;
@@ -49,8 +50,19 @@ public final class RoamService extends Service {
 
     static State state() { return state; }
 
-    /** Where the SSH access listens now, or null. */
+    static boolean tunnelUp() { return tunnelUp; }
+
+    /** Where the SSH access listens in the VPN now, or null. */
     static String accessAddress() { return accessAddress; }
+
+    /** Shows this phone's Roam or the paired machine's. On the main thread. */
+    static void show(Context context, boolean central) {
+        new Settings(context).store.edit().putBoolean("central", central).apply();
+        state = central ? State.CONNECTING : State.STARTING; // until the next look
+        detail = "";
+        if (listener != null) listener.changed(state, detail);
+        poke(context);
+    }
 
     static void poke(Context context) {
         synchronized (POKE) { poked = true; POKE.notifyAll(); }
@@ -96,7 +108,8 @@ public final class RoamService extends Service {
             while (true) {
                 Settings settings = new Settings(this);
                 ssh.tend(settings);
-                accessAddress = ssh.accessible() ? ssh.vpnAddress() : null;
+                accessAddress = ssh.accessible() && settings.access() ? ssh.vpnAddress() : null;
+                tunnelUp = settings.paired() && Runtime.listening(settings.port());
                 boolean up = Runtime.listening(Runtime.PORT);
                 if (!settings.local()) {
                     if (up) { runtime.roam(40, "stop"); runtime.log("the server stopped: turned off"); }
@@ -133,6 +146,7 @@ public final class RoamService extends Service {
         } finally {
             ssh.stop();
             accessAddress = null;
+            tunnelUp = false;
         }
     }
 

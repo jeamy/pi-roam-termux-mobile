@@ -3,7 +3,7 @@
 Pi Roam als Android-App: Der Server läuft auf dem Telefon in einem Foreground-Service, die WebView zeigt Roams eigene
 Oberfläche. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
 
-**Stand 0.2.4: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert.
+**Stand 0.3.0: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert.
 
 ## Was drin ist
 
@@ -12,18 +12,26 @@ Oberfläche. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Ko
 
 Der Server lauscht nur auf `127.0.0.1:8798`. Die App meldet sich mit Roams einmaligem Besitzer-Link selbst an.
 
-## Einstellungen
+## Bedienung
 
-Über das App-Symbol **Roam-Einstellungen** oder die Benachrichtigung „Pi Roam“.
+Die Leiste über Roams Seite schaltet zwischen dem Roam auf dem **Telefon** und dem des gekoppelten **PC** um, der Punkt
+zeigt die Verbindung, das Zahnrad öffnet die Einstellungen der App.
 
-**Lokal/zentral:** Die App zeigt das Roam auf dem Telefon oder das auf einem anderen Rechner. Dorthin baut sie einen
-SSH-Tunnel (`127.0.0.1:8799` auf beiden Seiten; Roam nimmt nur Seiten unter seinem eigenen Port an). Am anderen Roam
-muss nichts geöffnet werden, nur die angezeigte Zeile in `~/.ssh/authorized_keys`. Der Schlüssel darf dort nur diesen
-Tunnel öffnen, keine Befehle ausführen. Den Host-Schlüssel bestätigt man einmal. Anmelden: am Rechner `pi-roam login --link`, den Link
-in den Einstellungen einfügen. Beide Roams bleiben getrennt, nichts wird synchronisiert.
+**PC koppeln:** `benutzer@adresse` und einmal das Passwort dort. Den Host-Schlüssel bestätigt man vorher. Danach hält das
+Telefon eine SSH-Verbindung zum PC, die beides trägt:
 
-**Telefon als Rechner:** `sshd` auf Port 8022, nur auf der VPN-Adresse (NetBird, Tailscale), nur mit Schlüssel, nie im WLAN.
-Im anderen Roam „SSH-Host“ anlegen, „Pis Schlüssel“ wählen und den öffentlichen Schlüssel in der App eintragen. Ein
+- hin: das Roam des PCs (`127.0.0.1:8799` auf beiden Seiten; Roam nimmt nur Seiten unter seinem eigenen Port an)
+- zurück: Port 8022 auf dem Loopback des PCs führt zum `sshd` der App. Dort heißt das Telefon `pi-roam-phone`:
+  `ssh pi-roam-phone`, oder in Roam als SSH-Host mit der SSH-Einrichtung dieses Rechners
+
+Beim Koppeln läuft `assets/pair.sh` am PC. Es legt in `~/.ssh` die Dateien `pi-roam-phone*` an, eine `Include`-Zeile oben in
+`config` und eine Zeile in `authorized_keys`: Dieser Schlüssel darf nur den Tunnel halten und seinen letzten, toten beenden.
+„Kopplung aufheben“ wirkt nur am Telefon; am PC die genannten Zeilen und Dateien löschen.
+
+NetBirds eigener SSH-Server fängt Port 22 auf der NetBird-Adresse ab: dann die LAN-Adresse des PCs nehmen (unterwegs über
+eine NetBird-Route) oder den NetBird-SSH-Server ausschalten.
+
+**Weitere Rechner:** `sshd` auch auf der VPN-Adresse, Port 8022, nur mit den eingetragenen Schlüsseln, nie im WLAN. Jeder
 Schlüssel gibt vollen Zugriff auf diese App samt Daten und Anmeldungen des Roam auf dem Telefon.
 
 Protokolle: `files/log/ssh-access.log`, `files/log/tunnel.log`.
