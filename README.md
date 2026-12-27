@@ -1,108 +1,115 @@
 # pi-roam-termux-mobile
 
-[Pi Roam](https://www.npmjs.com/package/@earendil-works/pi-roam) als Android-App: Der Server läuft auf dem Telefon, die
-App zeigt Roams eigene Oberfläche. Mit einem Tipp wechselt sie zum Roam auf dem PC, und der PC kann umgekehrt auf dem
-Telefon arbeiten.
+English · [Deutsch](docs/README.de.md)
 
-<img src="docs/screens/session.png" width="300" alt="Eine Session im Roam auf dem Telefon: Der Agent antwortet, dass er auf einem Android-Gerät läuft. Darüber die Leiste der App mit Phone, Computer, Verbindungspunkt und Zahnrad.">
+[Pi Roam](https://www.npmjs.com/package/@earendil-works/pi-roam) as an Android app: the server runs on the phone, and the
+app shows Roam's own interface. One tap switches to the Roam on your computer, and the computer can in turn work on the
+phone.
 
-*Eine Session im Roam auf dem Telefon. Oben die Leiste der App: Telefon oder PC, Verbindung, Einstellungen.*
+<img src="docs/screens/session.png" width="300" alt="A session in the phone's Roam: the agent answers that it runs on an Android device. Above it the app's bar with Phone, Computer, the connection dot and the gear.">
 
-**Stand 0.5.1: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert, getestet auf einem Xiaomi Mi 10T Lite
-mit Android 12. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
+*A session in the phone's Roam. At the top, the app's bar: phone or computer, connection, settings.*
 
-## Was drin ist
+**Status 0.5.1: prototype.** aarch64 only, sideload only (targetSdk 28), debug-signed, tested on a Xiaomi Mi 10T Lite with
+Android 12. Successor to `pi-termux-mobile`, without its own sessions, accounts and pages.
 
-- Node.js 26.15.1, bash, git, ripgrep, npm, OpenSSH und weitere aus Termux (`runtime/termux.lock`, mit SHA-256)
+## What's inside
+
+- Node.js 26.15.1, bash, git, ripgrep, npm, OpenSSH and more from Termux (`runtime/termux.lock`, with SHA-256)
 - `@earendil-works/pi-roam` 1.12.0 (`runtime/package-lock.json`)
 
-Der Server lauscht nur auf `127.0.0.1:8798`. Die App meldet sich mit Roams einmaligem Besitzer-Link selbst an. Ein
-Foreground-Service hält ihn am Laufen und startet ihn neu, wenn Android ihn beendet hat.
+The server listens on `127.0.0.1:8798` only. The app signs itself in with Roam's one-time owner link. A foreground service
+keeps the server running and starts it again when Android has ended it.
 
-## Installieren
+## Install
 
-1. APK bauen (unten) und mit `scripts/install.sh [adb-Serial]` installieren. MIUI fragt dabei am Telefon nach: innerhalb von
-   etwa 10 Sekunden auf „Installieren“ tippen.
-2. App öffnen. Das Einrichten dauert beim ersten Start etwa eine halbe Minute und braucht 700 MB freien Speicher.
-3. Damit Android die App im Hintergrund laufen lässt: Akku auf „Keine Beschränkungen“ stellen und Autostart erlauben.
-4. In Roam bei einem Modellanbieter anmelden.
+1. Build the APK (below) and install it with `scripts/install.sh [adb serial]`. MIUI asks on the phone's screen: tap
+   "Install" within about 10 seconds.
+2. Open the app. Setting up takes about half a minute on the first start and needs 700 MB of free storage.
+3. So that Android lets the app run in the background, set its battery saver to "No restrictions" and allow autostart.
+4. Sign in to a model provider in Roam.
 
-## Bedienung
+## Use
 
-Die Leiste über Roams Seite schaltet zwischen dem Roam auf dem **Telefon** und dem des gekoppelten **PC** um. Der Punkt
-zeigt den Stand (grün: läuft, gelb: startet oder verbindet, rot: steht), das Zahnrad öffnet die Einstellungen der App.
-Beenden geht über die Benachrichtigung. Die beiden Roams bleiben getrennt, nichts wird synchronisiert.
+The bar above Roam's page switches between the **phone's** Roam and that of the paired **computer**. The dot shows how it
+stands (green: running, yellow: starting or connecting, red: stopped), and the gear opens the app's settings. Stop it from
+the notification. The two Roams stay separate; nothing is synchronized.
 
-**Sprache:** Deutsch, Englisch oder wie das Telefon (Einstellungen, ganz unten). Roams Oberfläche zieht mit, solange dort
-„Browsersprache“ gewählt ist.
+**Language:** German, English or the phone's (settings, at the bottom). Roam's interface follows while its own language is
+set to "Browser language".
 
-### PC koppeln
+### Pair a computer
 
-In den Einstellungen `benutzer@adresse` des PCs, einen Namen für das Telefon und einmal das Passwort am PC eingeben, dann
-den Host-Schlüssel vergleichen und bestätigen. Das Passwort wird nicht gespeichert. Danach hält das Telefon eine
-SSH-Verbindung zum PC, die beides trägt:
+In the settings, enter the computer's `user@address`, a name for the phone and, once, your password on the computer; then
+compare the host key and confirm it. The password is not stored. From then on the phone holds one SSH connection to the
+computer that carries both ways:
 
-- **hin:** das Roam des PCs (`127.0.0.1:8799` auf beiden Seiten; Roam nimmt nur Seiten unter seinem eigenen Port an). Die
-  App meldet sich beim Koppeln dort an. Fehlt die Anmeldung später: am PC `pi-roam` ausführen und den Link in den
-  Einstellungen einfügen.
-- **zurück:** ein Port auf dem Loopback des PCs (ab 8022, je Telefon einer) führt zum `sshd` der App.
+- **there:** the computer's Roam (`127.0.0.1:8799` on both ends; Roam accepts only pages under its own port). Pairing signs
+  the app in to it. If the sign-in is missing later, run `pi-roam` on the computer and paste the link in the settings.
+- **back:** a port on the computer's loopback (from 8022, one per phone) leads to the app's `sshd`.
 
-Damit der PC auf dem Telefon arbeitet, in dessen Roam einen SSH-Host mit dem gewählten Namen anlegen, Anmeldung
-„SSH-Einrichtung dieses Rechners“. In der Shell geht `ssh <name>`. Zum Umbenennen neu koppeln; Schlüssel und Port bleiben.
+For the computer to work on the phone, add an SSH host in its Roam under the name you chose, signing in with "this
+machine's own SSH setup". In a shell, use `ssh <name>`. To rename the phone, pair again; key and port stay.
 
-**Was am PC entsteht** (`assets/pair.sh`): der Ordner `~/.ssh/pi-roam-phones`, eine `Include`-Zeile oben in `~/.ssh/config`
-und eine Zeile in `~/.ssh/authorized_keys`. Dieser Schlüssel darf nur den Tunnel halten und seinen letzten, toten beenden.
-„Kopplung aufheben“ wirkt nur am Telefon; am PC den Ordner und die beiden Zeilen löschen.
+**What it makes on the computer** (`assets/pair.sh`): the folder `~/.ssh/pi-roam-phones`, an `Include` line at the top of
+`~/.ssh/config` and a line in `~/.ssh/authorized_keys`. That key may only hold the tunnel and end its last, dead one. "End
+the pairing" takes effect on the phone only; on the computer, delete the folder and the two lines.
 
-**NetBird:** Sein eigener SSH-Server fängt Port 22 auf der NetBird-Adresse ab. Dann die LAN-Adresse des PCs nehmen
-(unterwegs über eine NetBird-Route) oder den NetBird-SSH-Server ausschalten.
+**NetBird:** its own SSH server takes over port 22 on the NetBird address. Use the computer's LAN address instead (through
+a NetBird route when away), or turn NetBird's SSH server off.
 
-### Weitere Rechner über das VPN
+### More machines over the VPN
 
-Der `sshd` lauscht auf Wunsch auch auf der VPN-Adresse des Telefons (NetBird, Tailscale), Port 8022, nur für die
-eingetragenen öffentlichen Schlüssel und nie im WLAN. Das passt für „Pis Schlüssel“ in einem anderen Roam.
+If you want, the `sshd` also listens on the phone's VPN address (NetBird, Tailscale), port 8022, for the public keys you
+enter only, and never on Wi-Fi. This suits "Pi's key" in another Roam.
 
-### Sicherheit
+### Security
 
-Wer mit einem Schlüssel auf dem Telefon arbeitet, der gekoppelte PC eingeschlossen, hat vollen Zugriff auf diese App: Dateien,
-Sitzungen und gespeicherte Anmeldungen des Roam auf dem Telefon, aber auf nichts anderes dort. Passwörter nimmt der `sshd` nicht an.
+Whoever works on the phone with a key, the paired computer included, has full access to this app: the files, sessions and
+stored sign-ins of the phone's Roam, but nothing else on the phone. The `sshd` accepts no passwords.
 
-## Bauen und testen
+## Build and test
 
-Braucht Node/npm, Python 3.11+, `curl`, `ar`, GNU tar und zstd. `tools` ist ein Link auf die Toolchain in
-`../pi-termux-mobile/tools` (JDK 21, Android SDK); `android/local.properties` nennt das SDK (`sdk.dir=…`).
+Needs Node/npm, Python 3.11+, `curl`, `ar`, GNU tar and zstd, plus JDK 21 and the Android SDK (platform 35). `tools` is a
+local link, not in the repository, to the toolchain in `../pi-termux-mobile/tools`: `tools/jdk21` and `tools/android-sdk`.
+`android/local.properties` names the SDK (`sdk.dir=…`).
 
     cd android && JAVA_HOME=$PWD/../tools/jdk21 ./gradlew assembleDebug && cd ..
-    scripts/install.sh [adb-Serial]
+    scripts/install.sh [adb serial]
     python3 -m unittest discover -s test
 
-Die Tests prüfen die Patches und die Kopplung gegen einen echten `sshd` auf dem Loopback, in einem eigenen Home.
+The tests check the patches, and pairing against a real `sshd` on loopback in a home folder of its own.
 
-`scripts/prepare-runtime.py` läuft vor jedem Build und baut `payload.bin` nur neu, wenn sich etwas geändert hat. Termux
-behält alte Paketversionen nicht: Fehlt eine, `scripts/lock-termux.py` ausführen. Die geladenen Pakete bleiben in `build/debs`.
+`scripts/prepare-runtime.py` runs before every build and rebuilds `payload.bin` only when something changed. Termux does
+not keep old package versions: if one is missing, run `scripts/lock-termux.py`. Downloaded packages stay in `build/debs`.
 
-### Anpassungen für Android (`scripts/patches.py`)
+### Changes for Android (`scripts/patches.py`)
 
-- Roam lehnt Config-Ordner ab, deren übergeordnete Ordner Fremden gehören. `/data` und `/data/data` gehören bei Android
-  uid 1000 (system). Genau das wird für durchquerte Ordner erlaubt, sonst nichts. Passt der Code nicht mehr, bricht der Build ab.
-- Feste Termux-Pfade in `bash` und `sshd`, Shebangs der Skripte in `usr/bin`.
+- Roam refuses config folders whose parent folders belong to others. On Android, `/data` and `/data/data` belong to uid
+  1000 (system). Exactly that is allowed for folders passed through on the way, nothing else. If the code no longer
+  matches, the build stops.
+- Termux paths compiled into `bash` and `sshd`, and the shebangs of the scripts in `usr/bin`.
 
-## Daten auf dem Telefon
+## Data on the phone
 
-`/data/data/org.piroam.mobile/roam/` (nicht unter `files/`: den Ordner macht Android für die Gruppe beschreibbar)
+`/data/data/org.piroam.mobile/roam/` (not under `files/`, which Android makes group-writable)
 
-| Ordner | Inhalt |
+| Folder | Contents |
 |---|---|
-| `versions/` | Programme je Paketstand; ein Update wird daneben entpackt und erst vollständig umgeschaltet, der vorige bleibt |
-| `home/` | Roams Daten, Config und Plugins, bleibt bei Updates |
-| `ssh/` | Schlüssel und Einstellungen für Tunnel und `sshd` |
-| `backups/` | Roams Daten vor den letzten zwei Updates der Programme |
+| `versions/` | The programs, one folder per payload; an update is unpacked beside the current one and switched to once complete, and the previous one stays |
+| `home/` | Roam's data, config and plugins; kept over updates |
+| `ssh/` | Keys and settings for the tunnel and the `sshd` |
+| `backups/` | Roam's data from before the last two updates of the programs |
 
-Protokolle in `files/log/`: `app.log` (Starts, Abbrüche, Schlafphasen), `tunnel.log`, `ssh-access.log`. Lesen mit
-`adb shell run-as org.piroam.mobile cat files/log/app.log`. Deinstallieren löscht alles.
+Logs in `files/log/`: `app.log` (starts, crashes, sleep), `tunnel.log`, `ssh-access.log`. Read them with
+`adb shell run-as org.piroam.mobile cat files/log/app.log`. Uninstalling deletes everything.
 
-## Offen
+## Open
 
-- Verhalten bei ausgeschaltetem Display über Stunden (MIUI, Phantom-Process-Killer ab Android 12)
-- Wiederverbinden des Tunnels nach einem Netzwechsel, bisher nur am PC nachgestellt
-- Downloads aus der Oberfläche; Wiederherstellen einer Sicherung geht nur von Hand
+- Behaviour with the screen off for hours (MIUI, the phantom process killer from Android 12 on)
+- Reconnecting the tunnel after a network change, so far only simulated on the computer
+- Downloads from the interface; restoring a backup is manual
+
+## License
+
+[MIT](LICENSE). The bundled programs keep their own licenses.
