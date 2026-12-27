@@ -15,7 +15,7 @@
     <string name="compare">Is this the host key of %1$s?\n\n%2$s\n\nCompare it there with:\nssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</string>
     <string name="trust">Trust it</string>
     <string name="unreachable">Not reachable: %1$s</string>
-    <string name="link">Sign-in link (printed by pi-roam login --link there)</string>
+    <string name="link">Sign-in link (printed by pi-roam there)</string>
     <string name="open_link">Sign in with this link</string>
     <string name="bad_link">That is no sign-in link of Pi Roam</string>
     <string name="bad_target">Write it as user@host or user@host:port</string>

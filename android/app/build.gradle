@@ -18,8 +18,8 @@ android {
         minSdk 26
         // 28: Android 10+ refuses to run programs from an app's data folder for targetSdk >= 29. Sideload only.
         targetSdk 28
-        versionCode 7
-        versionName '0.3.0'
+        versionCode 8
+        versionName '0.3.1'
     }
     androidResources { noCompress 'bin' }
     lint { disable 'ExpiredTargetSdkVersion' }

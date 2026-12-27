@@ -10,7 +10,7 @@ mkdir -p .ssh
 link=
 for roam in pi-roam "$HOME/.local/bin/pi-roam"; do
 	command -v "$roam" >/dev/null 2>&1 || continue
-	link=$("$roam" login --link 2>/dev/null </dev/null | grep -Eo 'http://127\.0\.0\.1:[0-9]+/_pi-roam/sign-in/owner/#[A-Za-z0-9_-]+' | tail -n 1) || link=
+	link=$("$roam" 2>/dev/null </dev/null | grep -Eo 'http://127\.0\.0\.1:[0-9]+/_pi-roam/sign-in/owner/#[A-Za-z0-9_-]+' | tail -n 1) || link=
 	break
 done
 port=$(printf '%s\n' "$link" | sed -n 's#^http://127\.0\.0\.1:\([0-9]*\)/.*#\1#p')

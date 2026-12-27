@@ -15,7 +15,7 @@
     <string name="compare">Ist das der Host-Schlüssel von %1$s?\n\n%2$s\n\nDort vergleichen mit:\nssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</string>
     <string name="trust">Vertrauen</string>
     <string name="unreachable">Nicht erreichbar: %1$s</string>
-    <string name="link">Anmeldelink (dort mit pi-roam login --link erzeugen)</string>
+    <string name="link">Anmeldelink (dort mit pi-roam erzeugen)</string>
     <string name="open_link">Mit diesem Link anmelden</string>
     <string name="bad_link">Das ist kein Anmeldelink von Pi Roam</string>
     <string name="bad_target">Bitte als benutzer@host oder benutzer@host:port schreiben</string>
