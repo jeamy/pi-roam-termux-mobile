@@ -39,7 +39,8 @@ Foreground-Service hält ihn am Laufen und startet ihn neu, wenn Android ihn bee
 
 ## Installieren
 
-1. APK bauen (unten) und mit `scripts/install.sh [adb-Serial]` installieren. MIUI fragt dabei am Telefon nach: innerhalb von
+1. Das APK von den [Releases](https://github.com/jeamy/pi-roam-termux-mobile/releases) laden und am Telefon öffnen, oder
+   bauen (unten) und mit `scripts/install.sh [adb-Serial]` installieren. MIUI fragt dabei am Telefon nach: innerhalb von
    etwa 10 Sekunden auf „Installieren“ tippen.
 2. App öffnen. Das Einrichten dauert beim ersten Start etwa eine halbe Minute und braucht 700 MB freien Speicher.
 3. Damit Android die App im Hintergrund laufen lässt: Akku auf „Keine Beschränkungen“ stellen und Autostart erlauben.

@@ -39,7 +39,8 @@ keeps the server running and starts it again when Android has ended it.
 
 ## Install
 
-1. Build the APK (below) and install it with `scripts/install.sh [adb serial]`. MIUI asks on the phone's screen: tap
+1. Download the APK from the [releases](https://github.com/jeamy/pi-roam-termux-mobile/releases) and open it on the phone,
+   or build it (below) and install it with `scripts/install.sh [adb serial]`. MIUI asks on the phone's screen: tap
    "Install" within about 10 seconds.
 2. Open the app. Setting up takes about half a minute on the first start and needs 700 MB of free storage.
 3. So that Android lets the app run in the background, set its battery saver to "No restrictions" and allow autostart.
