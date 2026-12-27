@@ -37,7 +37,6 @@ public final class RoamService extends Service {
     private static final Object POKE = new Object();
     private static boolean poked;
     private static volatile String accessAddress;
-    private static volatile boolean tunnelUp;
 
     private Runtime runtime;
     private Thread keeper;
@@ -49,8 +48,6 @@ public final class RoamService extends Service {
     }
 
     static State state() { return state; }
-
-    static boolean tunnelUp() { return tunnelUp; }
 
     /** Where the SSH access listens in the VPN now, or null. */
     static String accessAddress() { return accessAddress; }
@@ -109,7 +106,6 @@ public final class RoamService extends Service {
                 Settings settings = new Settings(this);
                 ssh.tend(settings);
                 accessAddress = ssh.accessible() && settings.access() ? ssh.vpnAddress() : null;
-                tunnelUp = settings.paired() && Runtime.listening(settings.port());
                 boolean up = Runtime.listening(Runtime.PORT);
                 if (!settings.local()) {
                     if (up) { runtime.roam(40, "stop"); runtime.log("the server stopped: turned off"); }
@@ -146,7 +142,6 @@ public final class RoamService extends Service {
         } finally {
             ssh.stop();
             accessAddress = null;
-            tunnelUp = false;
         }
     }
 

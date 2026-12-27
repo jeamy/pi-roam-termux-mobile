@@ -3,7 +3,7 @@
 Pi Roam als Android-App: Der Server läuft auf dem Telefon in einem Foreground-Service, die WebView zeigt Roams eigene
 Oberfläche. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
 
-**Stand 0.4.0: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert.
+**Stand 0.4.1: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert.
 
 ## Was drin ist
 

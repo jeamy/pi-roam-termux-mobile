@@ -27,6 +27,7 @@ public final class SettingsActivity extends Activity {
     private EditText target, name, password, link, keys;
     private TextView access, state;
     private Button pair;
+    private boolean shown;
     private LinearLayout paired;
     private final Runnable refresh = this::showState;
 
@@ -93,7 +94,15 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        shown = true;
         showState();
+    }
+
+    @Override
+    protected void onStop() {
+        shown = false;
+        page.removeCallbacks(refresh);
+        super.onStop();
     }
 
     private void set(String name, boolean on) {
@@ -116,13 +125,18 @@ public final class SettingsActivity extends Activity {
     }
 
     private void showState() {
+        page.removeCallbacks(refresh);
+        if (shown) page.postDelayed(refresh, 3000);
         paired.setVisibility(settings.paired() ? View.VISIBLE : View.GONE);
-        state.setText(getString(RoamService.tunnelUp() ? R.string.paired_up : R.string.paired_down, settings.store.getString("target", ""), settings.name()));
         work(() -> {
             String address = RoamService.accessAddress(), print = ssh.hostFingerprint();
             String where = address != null ? address : !settings.access() ? getString(R.string.off)
                     : ssh.vpnAddress() == null ? getString(R.string.no_vpn) : "…";
-            runOnUiThread(() -> access.setText(getString(R.string.access_state, where, Ssh.PORT, Ssh.user(), print)));
+            boolean up = settings.paired() && Runtime.listening(settings.port());
+            runOnUiThread(() -> {
+                state.setText(getString(up ? R.string.paired_up : R.string.paired_down, settings.store.getString("target", ""), settings.name()));
+                access.setText(getString(R.string.access_state, where, Ssh.PORT, Ssh.user(), print));
+            });
         });
     }
 
