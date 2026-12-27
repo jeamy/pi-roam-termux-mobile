@@ -10,7 +10,7 @@
 > - **Sie öffnet SSH in beide Richtungen.** Ein gekoppelter PC hat vollen Zugriff auf diese App, und die App ist am Roam des
 >   PCs als Besitzer angemeldet: Wer dein entsperrtes Telefon in der Hand hat, kann Befehle auf deinem PC ausführen.
 > - **Sie umgeht Schutzmechanismen von Android:** altes Target-SDK, um eigene Programme ausführen zu können, keine
->   Akku-Beschränkungen, eine angepasste Besitzerprüfung in Pi Roam und ein debug-signiertes, debugfähiges APK.
+>   Akku-Beschränkungen, eine angepasste Besitzerprüfung in Pi Roam und, im Standard-Build, ein debug-signiertes, debugfähiges APK.
 > - **Sie kann Geld und Daten kosten.** Agenten nutzen bezahlte Modelle, Updates können Daten beschädigen oder verlieren,
 >   und niemand hat die Sicherheit geprüft.
 >
@@ -27,7 +27,7 @@ Telefon arbeiten.
 
 *Eine Session im Roam auf dem Telefon. Oben die Leiste der App: Telefon oder PC, Verbindung, Einstellungen.*
 
-**Stand 0.5.1: Alpha.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert, getestet mit Android 12. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
+**Stand 0.6.0: Alpha.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert, getestet mit Android 12. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
 
 ## Was drin ist
 
@@ -70,7 +70,8 @@ Damit der PC auf dem Telefon arbeitet, in dessen Roam einen SSH-Host mit dem gew
 
 **Was am PC entsteht** (`assets/pair.sh`): der Ordner `~/.ssh/pi-roam-phones`, eine `Include`-Zeile oben in `~/.ssh/config`
 und eine Zeile in `~/.ssh/authorized_keys`. Dieser Schlüssel darf nur den Tunnel halten und seinen letzten, toten beenden.
-„Kopplung aufheben“ wirkt nur am Telefon; am PC den Ordner und die beiden Zeilen löschen.
+„Kopplung aufheben“ verwirft auch die Anmeldung der App am Roam des PCs, ändert dort aber nichts: am PC den Ordner und die
+beiden Zeilen löschen und in Roam die Anmeldung des Telefons beenden.
 
 **NetBird:** Sein eigener SSH-Server fängt Port 22 auf der NetBird-Adresse ab. Dann die LAN-Adresse des PCs nehmen
 (unterwegs über eine NetBird-Route) oder den NetBird-SSH-Server ausschalten.
@@ -78,12 +79,18 @@ und eine Zeile in `~/.ssh/authorized_keys`. Dieser Schlüssel darf nur den Tunne
 ### Weitere Rechner über das VPN
 
 Der `sshd` lauscht auf Wunsch auch auf der VPN-Adresse des Telefons (NetBird, Tailscale), Port 8022, nur für die
-eingetragenen öffentlichen Schlüssel und nie im WLAN. Das passt für „Pis Schlüssel“ in einem anderen Roam.
+eingetragenen öffentlichen Schlüssel und nie im WLAN. Das passt für „Pis Schlüssel“ in einem anderen Roam. Diese Schlüssel
+gelten nur über das VPN, außer du erlaubst sie auch über den gekoppelten PC; dessen eigener Schlüssel gilt nur über seine
+Verbindung. Wird ein Schlüssel entfernt, enden die offenen Sitzungen.
 
 ### Sicherheit
 
 Wer mit einem Schlüssel auf dem Telefon arbeitet, der gekoppelte PC eingeschlossen, hat vollen Zugriff auf diese App: Dateien,
 Sitzungen und gespeicherte Anmeldungen des Roam auf dem Telefon, aber auf nichts anderes dort. Passwörter nimmt der `sshd` nicht an.
+
+Den Port, unter dem die Seite des PCs erscheint, hält die App selbst, solange sie läuft. Keine andere App auf dem Telefon kann
+dort eine eigene Seite unterschieben. Das Roam auf dem Telefon hält seinen Port selbst: Steht es kurz, könnte eine andere App
+ihn belegen; die App zeigt die Seite dann nach höchstens etwa 15 Sekunden nicht mehr.
 
 ## Bauen und testen
 
@@ -94,7 +101,11 @@ Braucht Node/npm, Python 3.11+, `curl`, `ar`, GNU tar und zstd. `tools` ist ein 
     scripts/install.sh [adb-Serial]
     python3 -m unittest discover -s test
 
-Die Tests prüfen die Patches und die Kopplung gegen einen echten `sshd` auf dem Loopback, in einem eigenen Home.
+Die Tests prüfen die Patches, den Build-Cache und die Kopplung gegen einen echten `sshd` auf dem Loopback, in einem eigenen Home.
+
+**Release-Build:** `./gradlew assembleRelease`, signiert mit dem Schlüssel aus `android/keystore.properties` (`storeFile`,
+`storePassword`, `keyAlias`, `keyPassword`; nicht im Repo). Er ist nicht debugfähig, `run-as` geht dort nicht. Android nimmt
+Updates nur mit gleicher Signatur: Der Wechsel vom Debug-Build heißt deinstallieren und löscht das Roam auf dem Telefon samt Kopplung.
 
 `scripts/prepare-runtime.py` läuft vor jedem Build und baut `payload.bin` nur neu, wenn sich etwas geändert hat. Termux
 behält alte Paketversionen nicht: Fehlt eine, `scripts/lock-termux.py` ausführen. Die geladenen Pakete bleiben in `build/debs`.
@@ -124,3 +135,8 @@ Protokolle in `files/log/`: `app.log` (Starts, Abbrüche, Schlafphasen), `tunnel
 - Verhalten bei ausgeschaltetem Display über Stunden (MIUI, Phantom-Process-Killer ab Android 12)
 - Wiederverbinden des Tunnels nach einem Netzwechsel, bisher nur am PC nachgestellt
 - Downloads aus der Oberfläche; Wiederherstellen einer Sicherung geht nur von Hand
+
+## Lizenz
+
+[MIT](../LICENSE). Die mitgelieferten Programme behalten ihre Lizenzen, mehrere stehen unter der GNU GPL: Die App listet sie auf
+(Einstellungen, „Lizenzen“) und enthält die Texte.

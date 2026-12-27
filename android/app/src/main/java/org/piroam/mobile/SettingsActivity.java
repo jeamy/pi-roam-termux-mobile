@@ -25,7 +25,8 @@ public final class SettingsActivity extends Activity {
     private Ssh ssh;
     private LinearLayout page;
     private EditText target, name, password, link, keys;
-    private TextView access, state;
+    private TextView access, state, trouble;
+    private CheckBox keysBack;
     private Button pair;
     private boolean shown;
     private LinearLayout paired;
@@ -48,6 +49,7 @@ public final class SettingsActivity extends Activity {
         scroll.addView(page);
         setContentView(scroll);
 
+        trouble = code();
         heading(R.string.pair_title);
         text(getString(R.string.pair_note));
         target = field(R.string.target, settings.store.getString("target", ""), InputType.TYPE_TEXT_VARIATION_URI);
@@ -73,8 +75,11 @@ public final class SettingsActivity extends Activity {
         link = field(R.string.link, "", InputType.TYPE_TEXT_VARIATION_URI);
         button(R.string.open_link, this::openLink);
         button(R.string.unpair, () -> {
-            settings.store.edit().remove("pairedKey").putBoolean("central", false).apply();
+            // the epoch: the page's sign-in to that computer goes, too
+            settings.store.edit().remove("pairedKey").remove("name").remove("backPort").putBoolean("central", false)
+                    .putInt("epoch", settings.epoch() + 1).commit();
             RoamService.show(this, false);
+            work(ssh::forget);
             showState();
         });
         page = whole;
@@ -91,6 +96,11 @@ public final class SettingsActivity extends Activity {
         button(R.string.save, () -> saveAccess(allow));
         // at once, as switches do; on needs a key
         allow.setOnCheckedChangeListener((view, on) -> saveAccess(allow));
+        keysBack = new CheckBox(this);
+        keysBack.setText(R.string.keys_back);
+        keysBack.setChecked(settings.store.getBoolean("keysBack", false));
+        keysBack.setOnCheckedChangeListener((view, on) -> set("keysBack", on));
+        page.addView(keysBack);
         access = code();
 
         heading(R.string.language);
@@ -112,6 +122,11 @@ public final class SettingsActivity extends Activity {
         }
         page.addView(languages);
         text(getString(R.string.language_note));
+
+        button(R.string.licenses, () -> work(() -> {
+            String notices = new Runtime(this).asset("notices.txt");
+            runOnUiThread(() -> { if (!isFinishing()) new AlertDialog.Builder(this).setTitle(R.string.licenses).setMessage(notices).setPositiveButton(android.R.string.ok, null).show(); });
+        }));
     }
 
     @Override
@@ -151,11 +166,14 @@ public final class SettingsActivity extends Activity {
         page.removeCallbacks(refresh);
         if (shown) page.postDelayed(refresh, 3000);
         paired.setVisibility(settings.paired() ? View.VISIBLE : View.GONE);
+        keysBack.setVisibility(settings.paired() ? View.VISIBLE : View.GONE);
+        trouble.setText(RoamService.trouble() == null ? "" : getString(R.string.update_failed, RoamService.trouble()));
+        trouble.setVisibility(RoamService.trouble() == null ? View.GONE : View.VISIBLE);
         work(() -> {
             String address = RoamService.accessAddress(), print = ssh.hostFingerprint();
             String where = address != null ? address : !settings.access() ? getString(R.string.off)
                     : ssh.vpnAddress() == null ? getString(R.string.no_vpn) : "…";
-            boolean up = settings.paired() && Runtime.listening(settings.port());
+            boolean up = settings.paired() && RoamService.tunnelUp();
             runOnUiThread(() -> {
                 state.setText(getString(up ? R.string.paired_up : R.string.paired_down, settings.store.getString("target", ""), settings.name()));
                 access.setText(getString(R.string.access_state, where, Ssh.PORT, Ssh.user(), print));
@@ -173,14 +191,13 @@ public final class SettingsActivity extends Activity {
         if (secret.isEmpty()) { say(getString(R.string.no_password)); return; }
         busy(true);
         work(() -> {
-            String found;
+            String scanned;
             try {
-                found = ssh.scan(wanted);
+                scanned = ssh.scan(wanted);
             } catch (java.io.IOException e) {
-                runOnUiThread(() -> { busy(false); say(getString(R.string.unreachable, wanted.host)); });
-                return;
+                throw new java.io.IOException(getString(R.string.unreachable, wanted.host));
             }
-            String print = ssh.fingerprint(found);
+            String found = scanned, print = ssh.fingerprint(found);
             runOnUiThread(() -> {
                 busy(false);
                 if (isFinishing()) return;
@@ -188,16 +205,17 @@ public final class SettingsActivity extends Activity {
                         .setNegativeButton(android.R.string.cancel, null)
                         .setPositiveButton(R.string.trust, (dialog, button) -> pair(wanted, named, found, secret, called)).show();
             });
-        });
+        }, () -> busy(false));
     }
 
     private void pair(Settings.Target wanted, String named, String hostKey, String secret, String called) {
         busy(true);
         work(() -> {
             Ssh.Pairing made;
+            boolean same;
             try {
-                ssh.trust(hostKey);
-                made = ssh.pair(wanted, secret, called);
+                same = ssh.trusted(hostKey) && settings.paired();
+                made = ssh.pair(wanted, hostKey, secret, called);
             } catch (java.io.IOException e) {
                 String why = String.valueOf(e.getMessage());
                 runOnUiThread(() -> {
@@ -207,7 +225,8 @@ public final class SettingsActivity extends Activity {
                 });
                 return;
             }
-            settings.store.edit().putString("target", named).putInt("port", made.port).putInt("backPort", made.back).putString("name", called).putString("pairedKey", made.key).commit();
+            settings.store.edit().putString("target", named).putInt("port", made.port).putInt("backPort", made.back).putString("name", called).putString("pairedKey", made.key)
+                    .putInt("epoch", settings.epoch() + (same ? 0 : 1)).commit();
             runOnUiThread(() -> {
                 busy(false);
                 password.setText("");
@@ -216,7 +235,7 @@ public final class SettingsActivity extends Activity {
                 showState();
                 if (made.link != null) open(Uri.parse(made.link));
             });
-        });
+        }, () -> busy(false));
     }
 
     private void busy(boolean on) {
@@ -243,14 +262,20 @@ public final class SettingsActivity extends Activity {
         finish();
     }
 
-    /** Off the main thread; a failure is shown. */
-    private void work(Work work) {
+    private void work(Work work) { work(work, () -> { }); }
+
+    /** Off the main thread; a failure is shown, after `failed`. */
+    private void work(Work work, Runnable failed) {
         new Thread(() -> {
+            String why;
             try {
-                if (!new Runtime(this).installed()) runOnUiThread(() -> say(getString(R.string.not_ready))); else work.run();
+                if (new Runtime(this).usable()) { work.run(); return; }
+                why = getString(R.string.not_ready);
             } catch (Exception e) {
-                runOnUiThread(() -> say(String.valueOf(e.getMessage())));
+                why = String.valueOf(e.getMessage());
             }
+            String words = why;
+            runOnUiThread(() -> { failed.run(); say(words); });
         }, "settings").start();
     }
 

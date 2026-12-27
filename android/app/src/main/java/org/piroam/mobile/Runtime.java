@@ -63,6 +63,12 @@ final class Runtime {
         return hash.equals(read(new File(root, "current"))) && new File(version(hash), "complete").isFile();
     }
 
+    /** A whole version is there to run, be it the one before a failed update. */
+    boolean usable() throws IOException {
+        String hash = read(new File(root, "current"));
+        return hash != null && new File(version(hash), "complete").isFile();
+    }
+
     /** Unpacks the APK's payload beside the version in use and switches to it once it is whole. */
     void install() throws IOException, InterruptedException {
         String hash = payloadHash(), before = read(new File(root, "current"));
@@ -70,10 +76,17 @@ final class Runtime {
         for (String folder : new String[] {"versions", "home", "tmp", "run"}) privateFolder(new File(root, folder));
         if (!new File(target, "complete").isFile()) {
             remove(target);
-            long needed = 700L << 20;
+            // the programs, and the copy of Pi's data made below, with room to go on working
+            long needed = (600L << 20) + (before == null ? 0 : size(data())) + (100L << 20);
             if (root.getUsableSpace() < needed) throw new IOException("needs " + (needed >> 20) + " MB of free storage");
             privateFolder(target);
-            unpack(target);
+            try {
+                unpack(target);
+            } catch (IOException | InterruptedException e) {
+                Thread.interrupted(); // the clean-up below waits for a program itself
+                remove(target);
+                throw e;
+            }
             for (String file : new String[] {"usr/bin/node", "app/node_modules/@earendil-works/pi-roam/dist/pi-roam.js"})
                 if (!new File(target, file).isFile()) throw new IOException("missing after unpacking: " + file);
             write(new File(target, "complete"), hash);
@@ -98,14 +111,29 @@ final class Runtime {
         } catch (IOException e) {
             broken = e;
         }
-        int code = tar.waitFor();
-        reader.join(2000);
+        int code;
+        try {
+            code = tar.waitFor();
+            reader.join(2000);
+        } finally {
+            tar.destroyForcibly();
+        }
         if (code != 0 || broken != null) throw new IOException("tar exited " + code + ": " + said, broken);
+    }
+
+    private File data() { return new File(root, "home/.local/share/pi/pis"); }
+
+    private static long size(File file) {
+        File[] inside = file.listFiles();
+        if (inside == null || java.nio.file.Files.isSymbolicLink(file.toPath())) return file.length();
+        long sum = 0;
+        for (File each : inside) sum += size(each);
+        return sum;
     }
 
     /** A new version may migrate Pi's stores for good: keep a copy from before. Nothing of Roam runs at this point. */
     private void backUp() throws IOException, InterruptedException {
-        File data = new File(root, "home/.local/share/pi/pis");
+        File data = data();
         if (!data.isDirectory()) return;
         File backups = new File(root, "backups");
         privateFolder(backups);
@@ -166,10 +194,12 @@ final class Runtime {
             builder.environment().putAll(extra);
             if (input != null) builder.redirectInput(input);
             Process process = builder.start();
-            process.getOutputStream().close();
-            if (!process.waitFor(seconds, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                throw new IOException(new File(command[0]).getName() + " took longer than " + seconds + " s");
+            try {
+                process.getOutputStream().close();
+                if (!process.waitFor(seconds, TimeUnit.SECONDS))
+                    throw new IOException(new File(command[0]).getName() + " took longer than " + seconds + " s");
+            } finally {
+                process.destroyForcibly(); // also when the wait was interrupted; one that ended is left as it is
             }
             String said = read(log);
             if (process.exitValue() != 0) throw new IOException(said);
@@ -214,6 +244,35 @@ final class Runtime {
         env.put("TERMUX_APP__LEGACY_DATA_DIR", root.getParent());
     }
 
+    /**
+     * This phone's Roam runs and takes connections. The socket in its private data folder says it is ours: any app of the
+     * phone may listen on a loopback port, and the page there gets the sign-in kept for it.
+     */
+    boolean serving() {
+        try (android.net.LocalSocket socket = new android.net.LocalSocket()) {
+            socket.connect(new android.net.LocalSocketAddress(new File(data(), "default/server.sock").getPath(),
+                    android.net.LocalSocketAddress.Namespace.FILESYSTEM));
+        } catch (IOException e) {
+            return false;
+        }
+        return listening(PORT);
+    }
+
+    /** A Roam answers at the tunnel's end; the tunnel alone takes connections without one, too. */
+    static boolean answers(int port) {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress("127.0.0.1", port), 1000);
+            socket.setSoTimeout(6000);
+            socket.getOutputStream().write(("HEAD / HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nConnection: close\r\n\r\n")
+                    .getBytes(StandardCharsets.US_ASCII));
+            byte[] start = new byte[12];
+            new java.io.DataInputStream(socket.getInputStream()).readFully(start);
+            return new String(start, StandardCharsets.US_ASCII).equals("HTTP/1.1 200");
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     static boolean listening(int port) {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress("127.0.0.1", port), 1000);
@@ -250,11 +309,12 @@ final class Runtime {
 
     private static void privateFolder(File folder) throws IOException {
         if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("could not make " + folder);
-        try {
-            android.system.Os.chmod(folder.getPath(), 0700);
-            android.system.Os.chmod(folder.getParent(), 0700);
-        } catch (android.system.ErrnoException e) {
-            throw new IOException(e);
+        for (File each : new File[] {folder, folder.getParentFile()}) {
+            try {
+                if ((android.system.Os.stat(each.getPath()).st_mode & 0777) != 0700) android.system.Os.chmod(each.getPath(), 0700);
+            } catch (android.system.ErrnoException e) {
+                throw new IOException(e);
+            }
         }
     }
 
@@ -271,9 +331,22 @@ final class Runtime {
     private static String drain(InputStream in) {
         StringBuilder text = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            for (String line; (line = reader.readLine()) != null; ) if (text.length() < 16_000) text.append(line).append('\n');
+            for (String line; (line = reader.readLine()) != null; ) if (text.length() < 64_000) text.append(line).append('\n');
         } catch (IOException ignored) { }
         return text.toString();
+    }
+
+    /** The end of a log, at most 16 KB. */
+    static String tail(File file) {
+        try (java.io.RandomAccessFile in = new java.io.RandomAccessFile(file, "r")) {
+            long from = Math.max(0, in.length() - 16_384);
+            byte[] bytes = new byte[(int) (in.length() - from)];
+            in.seek(from);
+            in.readFully(bytes);
+            return new String(bytes, StandardCharsets.UTF_8).trim();
+        } catch (IOException e) {
+            return "";
+        }
     }
 
     static String read(File file) throws IOException {

@@ -55,6 +55,12 @@ final class Settings {
     /** Lets machines with a key in keys() work on this phone over the VPN. */
     boolean access() { return store.getBoolean("access", false) && !keys().isEmpty(); }
 
+    /** The keys of keys() work through the paired machine's way back, too, not on the VPN alone. */
+    boolean keysBack() { return back() && access() && store.getBoolean("keysBack", false); }
+
+    /** Counts the changes after which nothing a page kept may be used again: another machine, or none. */
+    int epoch() { return store.getInt("epoch", 0); }
+
     String keys() { return store.getString("keys", ""); }
 
     Target target() { return parse(store.getString("target", "")); }

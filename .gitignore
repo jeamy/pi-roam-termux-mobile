@@ -4,6 +4,9 @@
 /android/.gradle/
 /android/app/build/
 /android/app/src/main/assets/payload.*
+/android/app/src/main/assets/notices.txt
+/android/keystore.properties
+*.jks
 /android/local.properties
 *.log
 *.tmp

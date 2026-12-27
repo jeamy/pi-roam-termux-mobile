@@ -10,7 +10,7 @@
 > - **It opens SSH in both directions.** A paired computer has full access to this app, and the app's page of your
 >   computer's Roam is signed in as its owner: whoever holds your unlocked phone can run commands on your computer.
 > - **It works around Android's safeguards:** an old target SDK so that it can run its own programs, no battery limits, a
->   patched ownership check in Pi Roam, and a debug-signed, debuggable APK.
+>   patched ownership check in Pi Roam, and, in the default build, a debug-signed, debuggable APK.
 > - **It can cost money and data.** Agents use paid models, updates may break or lose your data, and nobody has audited
 >   the security.
 >
@@ -27,7 +27,7 @@ phone.
 
 *A session in the phone's Roam. At the top, the app's bar: phone or computer, connection, settings.*
 
-**Status 0.5.1: alpha.** aarch64 only, sideload only (targetSdk 28), debug-signed, tested on Android 12. Successor to `pi-termux-mobile`, without its own sessions, accounts and pages.
+**Status 0.6.0: alpha.** aarch64 only, sideload only (targetSdk 28), debug-signed, tested on Android 12. Successor to `pi-termux-mobile`, without its own sessions, accounts and pages.
 
 ## What's inside
 
@@ -69,7 +69,8 @@ machine's own SSH setup". In a shell, use `ssh <name>`. To rename the phone, pai
 
 **What it makes on the computer** (`assets/pair.sh`): the folder `~/.ssh/pi-roam-phones`, an `Include` line at the top of
 `~/.ssh/config` and a line in `~/.ssh/authorized_keys`. That key may only hold the tunnel and end its last, dead one. "End
-the pairing" takes effect on the phone only; on the computer, delete the folder and the two lines.
+the pairing" also drops the app's sign-in to that computer's Roam, but changes nothing there: on the computer, delete the
+folder and the two lines, and end the phone's sign-in in Roam.
 
 **NetBird:** its own SSH server takes over port 22 on the NetBird address. Use the computer's LAN address instead (through
 a NetBird route when away), or turn NetBird's SSH server off.
@@ -77,12 +78,18 @@ a NetBird route when away), or turn NetBird's SSH server off.
 ### More machines over the VPN
 
 If you want, the `sshd` also listens on the phone's VPN address (NetBird, Tailscale), port 8022, for the public keys you
-enter only, and never on Wi-Fi. This suits "Pi's key" in another Roam.
+enter only, and never on Wi-Fi. This suits "Pi's key" in another Roam. These keys work over the VPN only, unless you allow
+them through the paired computer, too; the paired computer's own key works through its connection only. Taking a key back
+ends the sessions that are open.
 
 ### Security
 
 Whoever works on the phone with a key, the paired computer included, has full access to this app: the files, sessions and
 stored sign-ins of the phone's Roam, but nothing else on the phone. The `sshd` accepts no passwords.
+
+The app itself holds the port the computer's page is at, for as long as it runs, so no other app on the phone can put
+a page of its own there. The phone's own Roam holds its port itself: in the moments it is down, another app could take
+it; the app then stops showing the page within about 15 seconds.
 
 ## Build and test
 
@@ -94,7 +101,12 @@ local link, not in the repository, to the toolchain in `../pi-termux-mobile/tool
     scripts/install.sh [adb serial]
     python3 -m unittest discover -s test
 
-The tests check the patches, and pairing against a real `sshd` on loopback in a home folder of its own.
+The tests check the patches, the build cache, and pairing against a real `sshd` on loopback in a home folder of its own.
+
+**Release build:** `./gradlew assembleRelease`, signed with the key `android/keystore.properties` names (`storeFile`,
+`storePassword`, `keyAlias`, `keyPassword`; not in the repository). It is not debuggable, so `run-as` does not work. Android
+takes an update only with the same signature: going from the debug build to a release means uninstalling, which deletes
+the phone's Roam and the pairing.
 
 `scripts/prepare-runtime.py` runs before every build and rebuilds `payload.bin` only when something changed. Termux does
 not keep old package versions: if one is missing, run `scripts/lock-termux.py`. Downloaded packages stay in `build/debs`.
@@ -128,4 +140,5 @@ Logs in `files/log/`: `app.log` (starts, crashes, sleep), `tunnel.log`, `ssh-acc
 
 ## License
 
-[MIT](LICENSE). The bundled programs keep their own licenses.
+[MIT](LICENSE). The bundled programs keep their own licenses, several of them the GNU GPL: the app lists them (settings,
+"Licenses") and carries the texts.

@@ -7,6 +7,10 @@ tasks.register('prepareRuntime', Exec) {
     workingDir repository
     commandLine 'python3', new File(repository, 'scripts/prepare-runtime.py').absolutePath
 }
+// android/keystore.properties (not in the repository) names the release key: storeFile, storePassword, keyAlias, keyPassword
+def keystore = new Properties()
+def keystoreFile = rootProject.file('keystore.properties')
+if (keystoreFile.exists()) keystoreFile.withInputStream { keystore.load(it) }
 tasks.named('preBuild').configure { dependsOn 'prepareRuntime' }
 
 android {
@@ -18,9 +22,19 @@ android {
         minSdk 26
         // 28: Android 10+ refuses to run programs from an app's data folder for targetSdk >= 29. Sideload only.
         targetSdk 28
-        versionCode 13
-        versionName '0.5.1'
+        versionCode 14
+        versionName '0.6.0'
     }
+    signingConfigs {
+        if (keystoreFile.exists()) release {
+            storeFile file(keystore.storeFile)
+            storePassword keystore.storePassword
+            keyAlias keystore.keyAlias
+            keyPassword keystore.keyPassword
+        }
+    }
+    // without the key a release build stays unsigned: Android refuses it, rather than taking one with a debug key
+    buildTypes { release { if (keystoreFile.exists()) signingConfig signingConfigs.release } }
     androidResources { noCompress 'bin' }
     lint { disable 'ExpiredTargetSdkVersion' }
     compileOptions {

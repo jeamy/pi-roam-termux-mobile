@@ -37,6 +37,8 @@ public final class MainActivity extends Activity implements RoamService.Listener
     private boolean signingIn;
     private String language;
     private String loaded; // the origin shown, or null
+    private int epoch;
+    private boolean forget; // the pages before the one loading now were another Roam's
     private ValueCallback<Uri[]> files;
 
     @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(Settings.inLanguage(base)); }
@@ -45,6 +47,13 @@ public final class MainActivity extends Activity implements RoamService.Listener
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         language = Settings.language(this);
+        epoch = new Settings(this).epoch();
+        if (epoch != getPreferences(MODE_PRIVATE).getInt("epoch", 0)) {
+            // another computer has the same address here: nothing the last one's page kept may reach it. This phone's
+            // Roam signs in anew by itself
+            android.webkit.WebStorage.getInstance().deleteAllData();
+            getPreferences(MODE_PRIVATE).edit().putInt("epoch", epoch).commit();
+        }
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -143,7 +152,15 @@ public final class MainActivity extends Activity implements RoamService.Listener
     @Override
     protected void onStart() {
         super.onStart();
-        if (!language.equals(Settings.language(this))) recreate(); else RoamService.listen(this);
+        if (!outdated()) RoamService.listen(this);
+    }
+
+    /** The language or the computer changed: starts over, with a page that remembers nothing. */
+    private boolean outdated() {
+        if (language.equals(Settings.language(this)) && epoch == new Settings(this).epoch()) return false;
+        RoamService.listen(null);
+        recreate();
+        return true;
     }
 
     @Override protected void onStop() { RoamService.listen(null); super.onStop(); }
@@ -163,18 +180,21 @@ public final class MainActivity extends Activity implements RoamService.Listener
         dot.setContentDescription(getString(text(state, settings)));
         boolean running = state == RoamService.State.RUNNING;
         if (running && pending != null && pending.startsWith(origin + "/")) {
+            forget = loaded != null && !origin.equals(loaded);
             loaded = origin;
             web.loadUrl(pending);
             pending = null;
+            getIntent().removeExtra(LINK);
         } else if (running && !origin.equals(loaded)) {
+            forget = true;
             loaded = origin;
             web.loadUrl(origin + "/");
         }
-        // a page once shown stays through a short restart: Roam's page connects again by itself
-        boolean page = running || (origin.equals(loaded)
-                && (state == RoamService.State.STARTING || state == RoamService.State.CONNECTING));
+        // The computer's page stays while its tunnel comes back and connects again by itself: its port is this app's
+        // (Door). This phone's Roam has its port itself, so without it another app could: its page goes at once.
+        boolean page = running || origin.equals(loaded) && state == RoamService.State.CONNECTING;
+        if (!page && loaded != null) { loaded = null; web.loadUrl("about:blank"); }
         status.setVisibility(page ? View.GONE : View.VISIBLE);
-        if (state == RoamService.State.STOPPED || state == RoamService.State.FAILED) loaded = null;
         start.setVisibility(state == RoamService.State.STOPPED || state == RoamService.State.FAILED ? View.VISIBLE : View.GONE);
         int text = text(state, settings);
         words.setText(detail.isEmpty() ? getString(text) : getString(text) + "\n\n" + detail);
@@ -198,7 +218,10 @@ public final class MainActivity extends Activity implements RoamService.Listener
         new Thread(() -> {
             try {
                 String link = new Runtime(this).start();
-                runOnUiThread(() -> web.loadUrl(link));
+                runOnUiThread(() -> {
+                    // the person may have switched meanwhile: this link is this phone's
+                    if (!isDestroyed() && !new Settings(this).central()) web.loadUrl(link);
+                });
             } catch (Exception e) {
                 new Runtime(this).log("sign-in failed: " + e.getMessage());
             } finally {
@@ -213,13 +236,13 @@ public final class MainActivity extends Activity implements RoamService.Listener
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        take(intent);
+        setIntent(intent);
+        if (!outdated()) take(intent); // else onCreate takes it
     }
 
     private void take(Intent intent) {
         String link = intent.getStringExtra(LINK);
         if (link == null || !isPi(Uri.parse(link))) return;
-        intent.removeExtra(LINK);
         pending = link;
         RoamService.listen(this); // how it stands now, too: the tunnel may be up already
     }
@@ -249,6 +272,7 @@ public final class MainActivity extends Activity implements RoamService.Listener
 
         @Override
         public void onPageFinished(WebView view, String url) {
+            if (forget && isPi(Uri.parse(url))) { view.clearHistory(); forget = false; }
             Uri uri = Uri.parse(url);
             if (!isPi(uri) || String.valueOf(uri.getPath()).startsWith("/_pi-roam/")) return;
             view.evaluateJavascript(SIGNED_IN, answer -> { if ("false".equals(answer)) signIn(); });
@@ -256,7 +280,11 @@ public final class MainActivity extends Activity implements RoamService.Listener
 
         @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (request.isForMainFrame()) view.postDelayed(() -> view.loadUrl(new Settings(MainActivity.this).origin() + "/"), 3000);
+            if (!request.isForMainFrame() || !isPi(request.getUrl())) return;
+            // not again by itself: the service first finds out whether what listens there is Roam's
+            loaded = null;
+            RoamService.poke(MainActivity.this);
+            view.postDelayed(() -> { if (!isDestroyed() && loaded == null) RoamService.listen(MainActivity.this); }, 4000);
         }
 
         @Override

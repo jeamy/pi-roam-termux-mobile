@@ -2,7 +2,8 @@
 """Writes runtime/termux.lock: the Termux packages of the APK and all they depend on, at today's versions."""
 import pathlib, re, subprocess
 
-WANTED = ['nodejs', 'npm', 'bash', 'coreutils', 'git', 'ripgrep', 'openssh', 'which', 'procps', 'ca-certificates']
+WANTED = ['nodejs', 'npm', 'bash', 'coreutils', 'git', 'ripgrep', 'openssh', 'which', 'procps', 'ca-certificates',
+          'termux-licenses']
 REPO = 'https://packages-cf.termux.dev/apt/termux-main/'
 text = subprocess.check_output(['curl', '-fsS', REPO + 'dists/stable/main/binary-aarch64/Packages'], text=True)
 index = {}
@@ -24,5 +25,5 @@ while queue:
             queue.append(dependency)
 lock = pathlib.Path(__file__).resolve().parent.parent / 'runtime/termux.lock'
 lock.write_text('# sha256  path on packages-cf.termux.dev/apt/termux-main (scripts/lock-termux.py writes this)\n'
-                + ''.join(f"{index[p]['SHA256']}  {index[p]['Filename']}\n" for p in sorted(seen)))
+                + ''.join(f"{index[p]['SHA256']}  {index[p]['Filename']}\n" for p in sorted(seen, key=lambda p: index[p]['Filename'])))
 print(f'{len(seen)} packages, nodejs {index["nodejs"]["Version"]}')

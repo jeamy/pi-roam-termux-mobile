@@ -12,23 +12,25 @@ phones=.ssh/pi-roam-phones
 key=$(printf '%s\n' "$phone_key" | cut -d ' ' -f 2)
 
 # this phone's name so far; pairings before 0.4 were .ssh/pi-roam-phone*, for one phone
+old= before= legacy=
 if [ -f .ssh/pi-roam-phone.conf ] && grep -F "$key" .ssh/authorized_keys | grep -qF pi-roam-phone.sh; then
-	for part in '' .pub .known .pid; do
-		[ ! -f ".ssh/pi-roam-phone$part" ] || mv ".ssh/pi-roam-phone$part" "$phones/pi-roam-phone$part"
-	done
-	{ printf '# phone %s\n' "$key"; cat .ssh/pi-roam-phone.conf; } > "$phones/pi-roam-phone.conf"
-	rm -f .ssh/pi-roam-phone.conf .ssh/pi-roam-phone.sh
-	grep -vxF 'Include ~/.ssh/pi-roam-phone.conf' .ssh/config > .ssh/pi-roam-phones/tmp || true
-	cat .ssh/pi-roam-phones/tmp > .ssh/config
+	old=pi-roam-phone before=.ssh/pi-roam-phone.conf legacy=.ssh/
+else
+	before=$(grep -lxF "# phone $key" "$phones"/*.conf 2>/dev/null | head -n 1) || before=
+	old=${before##*/}
+	old=${old%.conf}
 fi
-before=$(grep -lxF "# phone $key" "$phones"/*.conf 2>/dev/null | head -n 1) || before=
-old=${before##*/}
-old=${old%.conf}
 
+# Nothing is changed before the name is known to be free: ours would take over one that means something to ssh here, by
+# its config (any option another name doesn't get), an earlier connection or the network.
+meaning() {
+	ssh -G -F "$HOME/.ssh/config" "$1" </dev/null 2>/dev/null | sed "s/$1/NAME/g"
+	ssh-keygen -F "$1" -f "$HOME/.ssh/known_hosts" >/dev/null 2>&1 && echo known
+	timeout 3 getent hosts "$1" >/dev/null 2>&1 && echo resolves
+	return 0
+}
 if [ "$old" != "$phone_name" ]; then
-	# a name ssh here already gives a meaning would be taken over by ours
-	meant=$(ssh -G -F "$HOME/.ssh/config" "$phone_name" </dev/null 2>/dev/null | sed -n 's/^hostname //p')
-	if [ -e "$phones/$phone_name.conf" ] || [ "${meant:-$phone_name}" != "$phone_name" ]; then
+	if [ -e "$phones/$phone_name.conf" ] || [ "$(meaning "$phone_name")" != "$(meaning "no-such-host-$$")" ]; then
 		echo NAME_TAKEN
 		exit 3
 	fi
@@ -43,11 +45,11 @@ if [ -z "$back" ]; then
 		back=$((back + 1))
 	done
 fi
-if [ -n "$before" ] && [ "$old" != "$phone_name" ]; then
+# copies: what the pairing so far needs goes last, once the new one stands
+if [ -n "$old" ] && [ "$legacy$old" != "$phone_name" ]; then
 	for part in '' .pub .known .pid; do
-		[ ! -f "$phones/$old$part" ] || mv "$phones/$old$part" "$phones/$phone_name$part"
+		[ ! -f "${before%.conf}$part" ] || cp -p "${before%.conf}$part" "$phones/$phone_name$part"
 	done
-	rm -f "$before"
 fi
 
 link=
@@ -100,10 +102,11 @@ EOF
 
 # first, as ssh takes the first value it finds; written into the files, which may be links
 include='Include ~/.ssh/pi-roam-phones/*.conf'
-if ! grep -qxF "$include" .ssh/config; then
-	{ printf '%s\n\n' "$include"; sed '/./,$!d' .ssh/config; } > "$phones/tmp"
-	cat "$phones/tmp" > .ssh/config
-fi
+{
+	printf '%s\n\n' "$include"
+	grep -vxF -e "$include" -e 'Include ~/.ssh/pi-roam-phone.conf' .ssh/config | sed '/./,$!d' || true
+} > "$phones/tmp"
+cmp -s "$phones/tmp" .ssh/config || cat "$phones/tmp" > .ssh/config
 {
 	grep -vF "$key" .ssh/authorized_keys || true
 	printf 'restrict,command="sh .ssh/pi-roam-phones/tunnel.sh %s",port-forwarding,permitopen="127.0.0.1:%s",permitlisten="127.0.0.1:%s" %s\n' \
@@ -111,6 +114,11 @@ fi
 } > "$phones/tmp"
 cat "$phones/tmp" > .ssh/authorized_keys
 rm -f "$phones/tmp"
+if [ -n "$legacy" ]; then
+	rm -f .ssh/pi-roam-phone .ssh/pi-roam-phone.pub .ssh/pi-roam-phone.known .ssh/pi-roam-phone.pid .ssh/pi-roam-phone.conf .ssh/pi-roam-phone.sh
+elif [ -n "$old" ] && [ "$old" != "$phone_name" ]; then
+	rm -f "$phones/$old" "$phones/$old.pub" "$phones/$old.known" "$phones/$old.pid" "$phones/$old.conf"
+fi
 
 printf 'PAIRED %s %s %s\n' "$port" "$back" "$(cat "$phones/$phone_name.pub")"
 [ -z "$link" ] || printf 'LINK %s\n' "$link"

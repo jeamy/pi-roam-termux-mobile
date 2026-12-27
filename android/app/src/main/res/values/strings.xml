@@ -51,4 +51,8 @@
     <string name="language">Language</string>
     <string name="language_phone">The phone\'s</string>
     <string name="language_note">Roam\'s page follows it while its own language is set to the browser\'s (Your settings → Preferences → Language and region).</string>
+    <string name="no_answer">The computer is connected, but its Roam does not answer.</string>
+    <string name="keys_back">These keys work through the paired computer, too</string>
+    <string name="update_failed">The update of the programs did not go in, the version before runs on: %1$s</string>
+    <string name="licenses">Licenses</string>
 </resources>

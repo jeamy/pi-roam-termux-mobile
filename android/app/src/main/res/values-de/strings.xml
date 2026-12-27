@@ -51,4 +51,8 @@
     <string name="language">Sprache</string>
     <string name="language_phone">Wie das Telefon</string>
     <string name="language_note">Roams Oberfläche zieht mit, solange dort „Browsersprache“ gewählt ist (Deine Einstellungen → Präferenzen → Sprache und Region).</string>
+    <string name="no_answer">Der PC ist verbunden, aber sein Roam antwortet nicht.</string>
+    <string name="keys_back">Diese Schlüssel gelten auch über den gekoppelten PC</string>
+    <string name="update_failed">Das Update der Programme ging nicht, die vorige Version läuft weiter: %1$s</string>
+    <string name="licenses">Lizenzen</string>
 </resources>

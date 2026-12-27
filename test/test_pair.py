@@ -40,7 +40,7 @@ class Pair(unittest.TestCase):
 
     def pair(self, name='testphone-a', phone='phone', check=True):
         # the tests must not take the port a real phone may be using here
-        script = SCRIPT.replace('back=8022', f'back={self.back}').replace('for roam in pi-roam "$HOME/.local/bin/pi-roam"', 'for roam in none')
+        script = SCRIPT.replace('timeout 3', 'timeout 0.3').replace('back=8022', f'back={self.back}').replace('for roam in pi-roam "$HOME/.local/bin/pi-roam"', 'for roam in none')
         values = f"phone_name='{name}'\nphone_key='{self.pub(phone)} pi-roam-phone'\nphone_user='u0_a1'\nphone_host='{self.pub('phonehost')}'\n"
         return subprocess.run(['sh', '-s'], input=values + script, text=True, capture_output=True, check=check,
                               env={**os.environ, 'HOME': str(self.home)}).stdout
@@ -107,6 +107,15 @@ class Pair(unittest.TestCase):
             self.pair('mine')
         self.assertEqual(refused.exception.stdout, 'NAME_TAKEN\n')
 
+    def test_any_meaning_of_a_name_counts(self):
+        config = self.home / '.ssh/config'
+        for text, name in [('Host mine\n\tUser carla\n\tPort 2222\n', 'mine'), ('Host box-*\n\tUser carla\n', 'box-1'), ('', 'localhost')]:
+            config.write_text(text)
+            result = self.pair(name, check=False)
+            self.assertEqual((result, config.read_text()), ('NAME_TAKEN\n', text))
+        config.write_text('Host *\n\tUser everywhere\n')
+        self.assertIn('PAIRED', self.pair('testphone-a'), 'options for every host say nothing about a name')
+
     def test_an_earlier_pairing_moves(self):
         ssh = self.home / '.ssh'
         for part, text in {'': 'KEY', '.pub': 'ssh-ed25519 PUB me', '.sh': 'x', '.conf': f'Host pi-roam-phone\n\tPort {self.back}\n'}.items():
@@ -116,6 +125,17 @@ class Pair(unittest.TestCase):
         self.assertEqual(self.pair('testphone-c').split()[1:5], ['8799', str(self.back), 'ssh-ed25519', 'PUB'])
         self.assertEqual((ssh / 'config').read_text(), 'Include ~/.ssh/pi-roam-phones/*.conf\n\nHost old\n\tPort 1\n')
         self.assertEqual(sorted(f.name for f in ssh.iterdir()), ['authorized_keys', 'config', 'pi-roam-phones'])
+
+    def test_a_refused_name_leaves_an_earlier_pairing(self):
+        ssh = self.home / '.ssh'
+        before = {'pi-roam-phone': 'KEY', 'pi-roam-phone.sh': 'x', 'pi-roam-phone.conf': f'Host pi-roam-phone\n\tPort {self.back}\n',
+                  'config': 'Include ~/.ssh/pi-roam-phone.conf\n\nHost mine\n\tPort 1\n',
+                  'authorized_keys': f'command="sh .ssh/pi-roam-phone.sh" {self.pub("phone")} p\n'}
+        for file, text in before.items():
+            (ssh / file).write_text(text)
+        self.assertEqual(self.pair('mine', check=False), 'NAME_TAKEN\n')
+        self.assertEqual({f.name: f.read_text() for f in ssh.iterdir() if f.is_file()}, before)
+        self.assertIn('PAIRED', self.pair('pi-roam-phone'), 'the same name stays possible')
 
     def test_the_key_may_only_hold_the_tunnel(self):
         self.pair()
