@@ -81,7 +81,7 @@ final class Runtime {
         write(new File(root, "current"), hash);
         File[] versions = new File(root, "versions").listFiles();
         // the one before stays, for going back by hand
-        if (versions != null) for (File old : versions) if (!old.getName().equals(hash) && !old.getName().equals(before)) remove(old);
+        if (versions != null) for (File old : versions) if (!old.equals(target) && !old.equals(version(before))) remove(old);
         log("installed " + hash.substring(0, 12));
     }
 
