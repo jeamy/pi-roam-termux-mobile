@@ -1,0 +1,257 @@
+package org.piroam.mobile;
+
+import android.content.Context;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Pi Roam's files on the phone and its command.
+ *
+ * All of it is in roam/ of the app's data folder, beside files/: Android makes files/ group-writable, which Roam's
+ * check of its config's parents refuses.
+ *   versions/<hash>/   usr (Termux programs) and app (Pi Roam), one folder per payload, never changed once complete
+ *   current            the hash of the version in use
+ *   home, tmp, run     the data: kept over updates
+ *   backups/<time>     Pi's data as it was before an update's first start
+ */
+final class Runtime {
+    static final int PORT = 8799;
+    static final String ORIGIN = "http://127.0.0.1:" + PORT;
+    private static final Pattern OWNER_LINK = Pattern.compile("http://127\\.0\\.0\\.1:\\d+/_pi-roam/sign-in/owner/#\\S+");
+    private static final int KEPT_BACKUPS = 2;
+
+    private final Context context;
+    private final File root;
+
+    Runtime(Context context) {
+        this.context = context;
+        // the path Roam's folder check was tested with; /data/user/0 is the same folder
+        File plain = new File("/data/data/" + context.getPackageName());
+        File data = context.getDataDir();
+        root = new File(sameFolder(plain, data) ? plain : data, "roam");
+    }
+
+    private static boolean sameFolder(File a, File b) {
+        try {
+            return android.system.Os.stat(a.getPath()).st_ino == android.system.Os.stat(b.getPath()).st_ino;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    boolean installed() throws IOException {
+        String hash = payloadHash();
+        return hash.equals(read(new File(root, "current"))) && new File(version(hash), "complete").isFile();
+    }
+
+    /** Unpacks the APK's payload beside the version in use and switches to it once it is whole. */
+    void install() throws IOException, InterruptedException {
+        String hash = payloadHash(), before = read(new File(root, "current"));
+        File target = version(hash);
+        for (String folder : new String[] {"versions", "home", "tmp", "run"}) privateFolder(new File(root, folder));
+        if (!new File(target, "complete").isFile()) {
+            remove(target);
+            long needed = 700L << 20;
+            if (root.getUsableSpace() < needed) throw new IOException("needs " + (needed >> 20) + " MB of free storage");
+            privateFolder(target);
+            unpack(target);
+            for (String file : new String[] {"usr/bin/node", "app/node_modules/@earendil-works/pi-roam/dist/pi-roam.js"})
+                if (!new File(target, file).isFile()) throw new IOException("missing after unpacking: " + file);
+            write(new File(target, "complete"), hash);
+        }
+        if (before != null && !before.equals(hash)) backUp();
+        write(new File(root, "current"), hash);
+        File[] versions = new File(root, "versions").listFiles();
+        // the one before stays, for going back by hand
+        if (versions != null) for (File old : versions) if (!old.getName().equals(hash) && !old.getName().equals(before)) remove(old);
+        log("installed " + hash.substring(0, 12));
+    }
+
+    private void unpack(File target) throws IOException, InterruptedException {
+        Process tar = new ProcessBuilder("/system/bin/tar", "-xzf", "-", "-C", target.getPath()).redirectErrorStream(true).start();
+        StringBuilder said = new StringBuilder();
+        Thread reader = new Thread(() -> said.append(drain(tar.getInputStream())), "tar-output");
+        reader.start();
+        IOException broken = null;
+        try (InputStream in = context.getAssets().open("payload.bin"); OutputStream out = tar.getOutputStream()) {
+            byte[] buffer = new byte[256 * 1024];
+            for (int n; (n = in.read(buffer)) >= 0; ) out.write(buffer, 0, n);
+        } catch (IOException e) {
+            broken = e;
+        }
+        int code = tar.waitFor();
+        reader.join(2000);
+        if (code != 0 || broken != null) throw new IOException("tar exited " + code + ": " + said, broken);
+    }
+
+    /** A new version may migrate Pi's stores for good: keep a copy from before. Nothing of Roam runs at this point. */
+    private void backUp() throws IOException, InterruptedException {
+        File data = new File(root, "home/.local/share/pi/pis");
+        if (!data.isDirectory()) return;
+        File backups = new File(root, "backups");
+        privateFolder(backups);
+        File partial = new File(backups, "partial");
+        remove(partial);
+        run("/system/bin/cp", "-a", data.getPath(), partial.getPath());
+        File backup = new File(backups, new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date()));
+        if (!partial.renameTo(backup)) throw new IOException("could not keep the backup");
+        String[] names = backups.list();
+        if (names == null) return;
+        java.util.Arrays.sort(names);
+        for (int i = 0; i < names.length - KEPT_BACKUPS; i++) remove(new File(backups, names[i]));
+        log("backed up Pi's data to " + backup.getName());
+    }
+
+    /** Runs `pi-roam <args>` and returns what it printed. */
+    String roam(long seconds, String... args) throws IOException, InterruptedException {
+        File version = version(read(new File(root, "current")));
+        java.util.List<String> command = new java.util.ArrayList<>();
+        command.add(new File(version, "usr/bin/node").getPath());
+        command.add(new File(version, "app/node_modules/@earendil-works/pi-roam/dist/pi-roam.js").getPath());
+        command.addAll(java.util.Arrays.asList(args));
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).directory(new File(root, "home"));
+        environment(builder.environment(), version);
+        // a file, not a pipe: the server started in the background may keep the output open
+        File output = File.createTempFile("roam", ".out", context.getCacheDir());
+        try {
+            Process process = builder.redirectOutput(output).start();
+            process.getOutputStream().close();
+            if (!process.waitFor(seconds, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                throw new IOException("pi-roam " + String.join(" ", args) + " took longer than " + seconds + " s");
+            }
+            String said = read(output);
+            if (process.exitValue() != 0) throw new IOException(said);
+            return said == null ? "" : said;
+        } finally {
+            output.delete();
+        }
+    }
+
+    /** Starts Pi's server unless it runs, and answers a fresh one-time link that signs its owner in. */
+    String start() throws IOException, InterruptedException {
+        Matcher link = OWNER_LINK.matcher(roam(180, "start", "--port", String.valueOf(PORT)));
+        if (!link.find()) throw new IOException("pi-roam printed no sign-in link");
+        return link.group();
+    }
+
+    private void environment(Map<String, String> env, File version) {
+        String usr = version.getPath() + "/usr", home = new File(root, "home").getPath();
+        env.put("HOME", home);
+        env.put("PREFIX", usr);
+        env.put("TMPDIR", new File(root, "tmp").getPath());
+        env.put("XDG_RUNTIME_DIR", new File(root, "run").getPath());
+        env.put("PATH", usr + "/bin:/system/bin");
+        env.put("SHELL", usr + "/bin/bash");
+        env.put("LANG", "C.UTF-8");
+        env.put("LD_LIBRARY_PATH", usr + "/lib");
+        // Termux builds have their own prefix compiled in
+        env.put("OPENSSL_CONF", usr + "/etc/tls/openssl.cnf");
+        env.put("SSL_CERT_FILE", usr + "/etc/tls/cert.pem");
+        env.put("GIT_EXEC_PATH", usr + "/libexec/git-core");
+        env.put("GIT_TEMPLATE_DIR", usr + "/share/git-core/templates");
+        env.put("GIT_CONFIG_NOSYSTEM", "1");
+        env.put("TERMINFO", usr + "/share/terminfo");
+        // termux-exec: scripts starting with #!/usr/bin/env or #!/bin/sh
+        env.put("LD_PRELOAD", usr + "/lib/libtermux-exec-ld-preload.so");
+        env.put("TERMUX__PREFIX", usr);
+        env.put("TERMUX__ROOTFS", version.getPath());
+        env.put("TERMUX_APP__DATA_DIR", root.getParent());
+        env.put("TERMUX_APP__LEGACY_DATA_DIR", root.getParent());
+    }
+
+    static boolean listening() {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress("127.0.0.1", PORT), 1000);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** The app's own log, files/log/app.log: starts, stops and gaps, to see what Android does in the background. */
+    synchronized void log(String line) {
+        android.util.Log.i("PiRoam", line);
+        File file = new File(context.getFilesDir(), "log/app.log");
+        file.getParentFile().mkdirs();
+        if (file.length() > 1 << 20) file.renameTo(new File(file.getPath() + ".1"));
+        try (FileWriter out = new FileWriter(file, true)) {
+            out.write(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date()) + " " + line + "\n");
+        } catch (IOException ignored) { }
+    }
+
+    private File version(String hash) { return new File(root, "versions/" + (hash == null ? "none" : hash.substring(0, 16))); }
+
+    private String payloadHash() throws IOException {
+        try (InputStream in = context.getAssets().open("payload.sha256")) {
+            String hash = drain(in).trim();
+            if (!hash.matches("[0-9a-f]{64}")) throw new IOException("bad payload.sha256");
+            return hash;
+        }
+    }
+
+    private static void privateFolder(File folder) throws IOException {
+        if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("could not make " + folder);
+        try {
+            android.system.Os.chmod(folder.getPath(), 0700);
+            android.system.Os.chmod(folder.getParent(), 0700);
+        } catch (android.system.ErrnoException e) {
+            throw new IOException(e);
+        }
+    }
+
+    private static void remove(File file) throws IOException, InterruptedException {
+        run("/system/bin/rm", "-rf", file.getPath());
+    }
+
+    private static void run(String... command) throws IOException, InterruptedException {
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        String said = drain(process.getInputStream());
+        if (process.waitFor() != 0) throw new IOException(command[0] + ": " + said);
+    }
+
+    private static String drain(InputStream in) {
+        StringBuilder text = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            for (String line; (line = reader.readLine()) != null; ) if (text.length() < 16_000) text.append(line).append('\n');
+        } catch (IOException ignored) { }
+        return text.toString();
+    }
+
+    private static String read(File file) throws IOException {
+        if (!file.isFile()) return null;
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (InputStream in = new java.io.FileInputStream(file)) {
+            byte[] buffer = new byte[4096];
+            for (int n; (n = in.read(buffer)) >= 0; ) bytes.write(buffer, 0, n);
+        }
+        return bytes.toString("UTF-8").trim();
+    }
+
+    private static void write(File file, String text) throws IOException {
+        File partial = new File(file.getPath() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(partial)) {
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+            out.getFD().sync();
+        }
+        if (!partial.renameTo(file)) throw new IOException("could not write " + file);
+    }
+}

@@ -1,0 +1,30 @@
+plugins {
+    id 'com.android.application'
+}
+
+def repository = rootProject.projectDir.parentFile
+tasks.register('prepareRuntime', Exec) {
+    workingDir repository
+    commandLine 'python3', new File(repository, 'scripts/prepare-runtime.py').absolutePath
+}
+tasks.named('preBuild').configure { dependsOn 'prepareRuntime' }
+
+android {
+    namespace 'org.piroam.mobile'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'org.piroam.mobile'
+        minSdk 26
+        // 28: Android 10+ refuses to run programs from an app's data folder for targetSdk >= 29. Sideload only.
+        targetSdk 28
+        versionCode 1
+        versionName '0.1.0'
+    }
+    androidResources { noCompress 'bin' }
+    lint { disable 'ExpiredTargetSdkVersion' }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}

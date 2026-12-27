@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="installing">Pi Roam wird eingerichtet …\nBeim ersten Start dauert das ein bis zwei Minuten.</string>
+    <string name="starting">Pi Roam startet …</string>
+    <string name="running">Läuft auf diesem Telefon</string>
+    <string name="stopped">Pi Roam ist beendet</string>
+    <string name="failed">Pi Roam ist nicht gestartet</string>
+    <string name="stop">Beenden</string>
+    <string name="start">Starten</string>
+</resources>

@@ -1,0 +1,10 @@
+/tools
+/build/
+/runtime/node_modules/
+/android/.gradle/
+/android/app/build/
+/android/app/src/main/assets/payload.*
+/android/local.properties
+*.log
+*.tmp
+__pycache__/

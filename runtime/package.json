@@ -1,0 +1,9 @@
+{
+  "name": "pi-roam-termux-mobile-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@earendil-works/pi-roam": "1.12.0"
+  }
+}
