@@ -213,6 +213,7 @@ public final class MainActivity extends Activity implements RoamService.Listener
         if (link == null || !isPi(Uri.parse(link))) return;
         intent.removeExtra(LINK);
         pending = link;
+        RoamService.listen(this); // how it stands now, too: the tunnel may be up already
     }
 
     private boolean isPi(Uri uri) {
