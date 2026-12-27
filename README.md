@@ -10,8 +10,7 @@ phone.
 
 *A session in the phone's Roam. At the top, the app's bar: phone or computer, connection, settings.*
 
-**Status 0.5.1: prototype.** aarch64 only, sideload only (targetSdk 28), debug-signed, tested on a Xiaomi Mi 10T Lite with
-Android 12. Successor to `pi-termux-mobile`, without its own sessions, accounts and pages.
+**Status 0.5.1: prototype.** aarch64 only, sideload only (targetSdk 28), debug-signed, tested on Android 12. Successor to `pi-termux-mobile`, without its own sessions, accounts and pages.
 
 ## What's inside
 

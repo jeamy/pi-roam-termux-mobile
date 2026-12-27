@@ -10,8 +10,7 @@ Telefon arbeiten.
 
 *Eine Session im Roam auf dem Telefon. Oben die Leiste der App: Telefon oder PC, Verbindung, Einstellungen.*
 
-**Stand 0.5.1: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert, getestet auf einem Xiaomi Mi 10T Lite
-mit Android 12. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
+**Stand 0.5.1: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert, getestet mit Android 12. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
 
 ## Was drin ist
 
