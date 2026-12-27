@@ -38,11 +38,11 @@ class Pair(unittest.TestCase):
     def pub(self, name):
         return ' '.join((self.dir / f'{name}.pub').read_text().split()[:2])
 
-    def pair(self):
+    def pair(self, name='testphone-a', phone='phone', check=True):
         # the tests must not take the port a real phone may be using here
-        script = SCRIPT.replace('8022', str(self.back)).replace('for roam in pi-roam "$HOME/.local/bin/pi-roam"', 'for roam in none')
-        values = f"phone_key='{self.pub('phone')} pi-roam-phone'\nphone_user='u0_a1'\nphone_host='{self.pub('phonehost')}'\n"
-        return subprocess.run(['sh', '-s'], input=values + script, text=True, capture_output=True, check=True,
+        script = SCRIPT.replace('back=8022', f'back={self.back}').replace('for roam in pi-roam "$HOME/.local/bin/pi-roam"', 'for roam in none')
+        values = f"phone_name='{name}'\nphone_key='{self.pub(phone)} pi-roam-phone'\nphone_user='u0_a1'\nphone_host='{self.pub('phonehost')}'\n"
+        return subprocess.run(['sh', '-s'], input=values + script, text=True, capture_output=True, check=check,
                               env={**os.environ, 'HOME': str(self.home)}).stdout
 
     def serve(self):
@@ -74,7 +74,7 @@ class Pair(unittest.TestCase):
 
     def test_files(self):
         first = self.pair()
-        self.assertRegex(first, r'^PAIRED 8799 ssh-ed25519 \S+ pi-roam@')
+        self.assertRegex(first, rf'^PAIRED 8799 {self.back} ssh-ed25519 \S+ pi-roam@')
         self.assertEqual(self.pair(), first, 'pairing again keeps the key')
         lines = (self.home / '.ssh/authorized_keys').read_text().splitlines()
         self.assertEqual(lines[0], 'ssh-ed25519 AAAAother someone')
@@ -82,8 +82,40 @@ class Pair(unittest.TestCase):
         self.assertEqual((self.home / '.ssh/config').read_text().count('Include'), 1)
         shown = lambda host: subprocess.check_output(['ssh', '-G', '-F', self.dir / 'config', host], text=True)
         (self.dir / 'config').write_text((self.home / '.ssh/config').read_text().replace('~', str(self.home)))
-        self.assertIn('user u0_a1\n', shown('pi-roam-phone'))
+        conf = self.home / '.ssh/pi-roam-phones/testphone-a.conf'
+        conf.write_text(conf.read_text().replace('~', str(self.home)))
+        self.assertIn('user u0_a1\n', shown('testphone-a'))
         self.assertIn('user global\n', shown('elsewhere'), 'options before the first Host still count everywhere')
+
+    def test_names_and_ports(self):
+        first = self.pair().split()
+        folder = self.home / '.ssh/pi-roam-phones'
+        renamed = self.pair('testphone-b').split()
+        self.assertEqual(renamed, first, 'another name keeps key and port')
+        self.assertEqual(sorted(f.name for f in folder.iterdir()),
+                         ['testphone-b', 'testphone-b.conf', 'testphone-b.known', 'testphone-b.pub', 'tunnel.sh'])
+        with self.assertRaises(subprocess.CalledProcessError) as refused:
+            self.pair('testphone-b', 'other')
+        self.assertEqual((refused.exception.returncode, refused.exception.stdout), (3, 'NAME_TAKEN\n'))
+        second = self.pair('testphone-a', 'other').split()
+        self.assertNotEqual(second[2:5], first[2:5])
+        self.assertEqual(len((self.home / '.ssh/authorized_keys').read_text().splitlines()), 3)
+
+    def test_a_name_of_the_config_is_refused(self):
+        (self.home / '.ssh/config').write_text('Host mine\n\tHostName 10.0.0.1\n')
+        with self.assertRaises(subprocess.CalledProcessError) as refused:
+            self.pair('mine')
+        self.assertEqual(refused.exception.stdout, 'NAME_TAKEN\n')
+
+    def test_an_earlier_pairing_moves(self):
+        ssh = self.home / '.ssh'
+        for part, text in {'': 'KEY', '.pub': 'ssh-ed25519 PUB me', '.sh': 'x', '.conf': f'Host pi-roam-phone\n\tPort {self.back}\n'}.items():
+            (ssh / f'pi-roam-phone{part}').write_text(text)
+        (ssh / 'config').write_text('Include ~/.ssh/pi-roam-phone.conf\n\nHost old\n\tPort 1\n')
+        (ssh / 'authorized_keys').write_text(f'command="sh .ssh/pi-roam-phone.sh" {self.pub("phone")} p\n')
+        self.assertEqual(self.pair('testphone-c').split()[1:5], ['8799', str(self.back), 'ssh-ed25519', 'PUB'])
+        self.assertEqual((ssh / 'config').read_text(), 'Include ~/.ssh/pi-roam-phones/*.conf\n\nHost old\n\tPort 1\n')
+        self.assertEqual(sorted(f.name for f in ssh.iterdir()), ['authorized_keys', 'config', 'pi-roam-phones'])
 
     def test_the_key_may_only_hold_the_tunnel(self):
         self.pair()

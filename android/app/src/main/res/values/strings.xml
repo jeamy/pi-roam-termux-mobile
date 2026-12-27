@@ -40,9 +40,12 @@
     <string name="pairing">Pairing …</string>
     <string name="pair_failed">Pairing failed: %1$s</string>
     <string name="pair_done">Paired</string>
-    <string name="paired_up">Connected to %1$s\nThere, this phone is the SSH host pi-roam-phone</string>
+    <string name="paired_up">Connected to %1$s\nThere, this phone is the SSH host %2$s</string>
     <string name="paired_down">Paired with %1$s, not connected now</string>
     <string name="back">The computer may work on this phone</string>
     <string name="unpair">End the pairing</string>
     <string name="wrong_password">The computer refused the user or the password (or takes no passwords)</string>
+    <string name="name">What the computer calls this phone (ssh, Pi Roam)</string>
+    <string name="bad_name">Name: small letters, digits and dashes, at most 31</string>
+    <string name="name_taken">%1$s already means another machine in that computer\'s ssh config</string>
 </resources>

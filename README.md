@@ -3,7 +3,7 @@
 Pi Roam als Android-App: Der Server läuft auf dem Telefon in einem Foreground-Service, die WebView zeigt Roams eigene
 Oberfläche. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
 
-**Stand 0.3.2: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert.
+**Stand 0.4.0: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert.
 
 ## Was drin ist
 
@@ -21,10 +21,11 @@ zeigt die Verbindung, das Zahnrad öffnet die Einstellungen der App.
 Telefon eine SSH-Verbindung zum PC, die beides trägt:
 
 - hin: das Roam des PCs (`127.0.0.1:8799` auf beiden Seiten; Roam nimmt nur Seiten unter seinem eigenen Port an)
-- zurück: Port 8022 auf dem Loopback des PCs führt zum `sshd` der App. Dort heißt das Telefon `pi-roam-phone`:
-  `ssh pi-roam-phone`, oder in Roam als SSH-Host mit der SSH-Einrichtung dieses Rechners
+- zurück: ein Port auf dem Loopback des PCs (ab 8022, je Telefon einer) führt zum `sshd` der App. Den Namen des Telefons
+  wählt man beim Koppeln: `ssh <name>`, oder in Roam als SSH-Host mit der SSH-Einrichtung dieses Rechners. Zum Umbenennen
+  neu koppeln; Schlüssel und Port bleiben
 
-Beim Koppeln läuft `assets/pair.sh` am PC. Es legt in `~/.ssh` die Dateien `pi-roam-phone*` an, eine `Include`-Zeile oben in
+Beim Koppeln läuft `assets/pair.sh` am PC. Es legt den Ordner `~/.ssh/pi-roam-phones` an, eine `Include`-Zeile oben in
 `config` und eine Zeile in `authorized_keys`: Dieser Schlüssel darf nur den Tunnel halten und seinen letzten, toten beenden.
 „Kopplung aufheben“ wirkt nur am Telefon; am PC die genannten Zeilen und Dateien löschen.
 

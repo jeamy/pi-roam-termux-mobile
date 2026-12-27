@@ -40,6 +40,19 @@ final class Settings {
     /** The other Roam's port there, and the tunnel's end here. */
     int port() { return store.getInt("port", 8799); }
 
+    /** What ssh and Roam on the paired machine call this phone, and the port there that leads back here. */
+    String name() { return store.getString("name", paired() ? "pi-roam-phone" : ownName()); }
+
+    int backPort() { return store.getInt("backPort", 8022); }
+
+    private static String ownName() {
+        String name = android.os.Build.MODEL.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+        return isName(name) ? name : "pi-roam-phone";
+    }
+
+    /** A host name for an ssh config, and safe in a shell command and as a file's name. */
+    static boolean isName(String name) { return name.matches("[a-z0-9][a-z0-9-]{0,30}") && !name.equals("tunnel") && !name.equals("tmp"); }
+
     String origin() { return "http://127.0.0.1:" + (central() ? port() : Runtime.PORT); }
 
     static final class Target {

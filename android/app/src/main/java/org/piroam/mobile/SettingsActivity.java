@@ -24,7 +24,7 @@ public final class SettingsActivity extends Activity {
     private Settings settings;
     private Ssh ssh;
     private LinearLayout page;
-    private EditText target, password, link, keys;
+    private EditText target, name, password, link, keys;
     private TextView access, state;
     private Button pair;
     private LinearLayout paired;
@@ -47,6 +47,7 @@ public final class SettingsActivity extends Activity {
         heading(R.string.pair_title);
         text(getString(R.string.pair_note));
         target = field(R.string.target, settings.store.getString("target", ""), InputType.TYPE_TEXT_VARIATION_URI);
+        name = field(R.string.name, settings.name(), InputType.TYPE_TEXT_VARIATION_URI);
         password = field(R.string.password, "", InputType.TYPE_TEXT_VARIATION_PASSWORD);
         pair = button(R.string.pair, this::check);
         LinearLayout whole = page;
@@ -116,7 +117,7 @@ public final class SettingsActivity extends Activity {
 
     private void showState() {
         paired.setVisibility(settings.paired() ? View.VISIBLE : View.GONE);
-        state.setText(getString(RoamService.tunnelUp() ? R.string.paired_up : R.string.paired_down, settings.store.getString("target", "")));
+        state.setText(getString(RoamService.tunnelUp() ? R.string.paired_up : R.string.paired_down, settings.store.getString("target", ""), settings.name()));
         work(() -> {
             String address = RoamService.accessAddress(), print = ssh.hostFingerprint();
             String where = address != null ? address : !settings.access() ? getString(R.string.off)
@@ -130,6 +131,8 @@ public final class SettingsActivity extends Activity {
         String named = target.getText().toString().trim(), secret = password.getText().toString();
         Settings.Target wanted = Settings.parse(named);
         if (wanted == null) { say(getString(R.string.bad_target)); return; }
+        String called = name.getText().toString().trim();
+        if (!Settings.isName(called)) { say(getString(R.string.bad_name)); return; }
         if (secret.isEmpty()) { say(getString(R.string.no_password)); return; }
         busy(true);
         work(() -> {
@@ -146,28 +149,28 @@ public final class SettingsActivity extends Activity {
                 if (isFinishing()) return;
                 new AlertDialog.Builder(this).setMessage(getString(R.string.compare, wanted.host, print))
                         .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(R.string.trust, (dialog, button) -> pair(wanted, named, found, secret)).show();
+                        .setPositiveButton(R.string.trust, (dialog, button) -> pair(wanted, named, found, secret, called)).show();
             });
         });
     }
 
-    private void pair(Settings.Target wanted, String named, String hostKey, String secret) {
+    private void pair(Settings.Target wanted, String named, String hostKey, String secret, String called) {
         busy(true);
         work(() -> {
             Ssh.Pairing made;
             try {
                 ssh.trust(hostKey);
-                made = ssh.pair(wanted, secret);
+                made = ssh.pair(wanted, secret, called);
             } catch (java.io.IOException e) {
                 String why = String.valueOf(e.getMessage());
                 runOnUiThread(() -> {
                     busy(false);
                     password.setText("");
-                    say(why.contains("Permission denied") ? getString(R.string.wrong_password) : getString(R.string.pair_failed, why));
+                    say(why.contains("NAME_TAKEN") ? getString(R.string.name_taken, called) : why.contains("Permission denied") ? getString(R.string.wrong_password) : getString(R.string.pair_failed, why));
                 });
                 return;
             }
-            settings.store.edit().putString("target", named).putInt("port", made.port).putString("pairedKey", made.key).commit();
+            settings.store.edit().putString("target", named).putInt("port", made.port).putInt("backPort", made.back).putString("name", called).putString("pairedKey", made.key).commit();
             runOnUiThread(() -> {
                 busy(false);
                 password.setText("");

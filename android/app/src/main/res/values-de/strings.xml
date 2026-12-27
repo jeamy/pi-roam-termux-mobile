@@ -40,9 +40,12 @@
     <string name="pairing">Koppelt …</string>
     <string name="pair_failed">Koppeln fehlgeschlagen: %1$s</string>
     <string name="pair_done">Gekoppelt</string>
-    <string name="paired_up">Verbunden mit %1$s\nDort heißt das Telefon als SSH-Host: pi-roam-phone</string>
+    <string name="paired_up">Verbunden mit %1$s\nDort heißt das Telefon als SSH-Host: %2$s</string>
     <string name="paired_down">Gekoppelt mit %1$s, gerade nicht verbunden</string>
     <string name="back">Der PC darf auf diesem Telefon arbeiten</string>
     <string name="unpair">Kopplung aufheben</string>
     <string name="wrong_password">Der PC hat Benutzer oder Passwort abgelehnt (oder nimmt keine Passwörter an)</string>
+    <string name="name">Name des Telefons am PC (für ssh und Pi Roam)</string>
+    <string name="bad_name">Name: nur Kleinbuchstaben, Ziffern und Bindestriche, höchstens 31</string>
+    <string name="name_taken">%1$s ist in der SSH-Konfiguration des PCs schon vergeben</string>
 </resources>

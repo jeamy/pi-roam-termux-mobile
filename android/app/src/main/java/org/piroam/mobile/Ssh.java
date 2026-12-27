@@ -16,7 +16,7 @@ import java.net.Inet4Address;
  * SSH both ways, each one program kept running by the service's looks.
  *
  * The tunnel is this phone's connection to the machine it was paired with. It carries that machine's Roam here and, on
- * the way back, that machine's work on this phone: port 8022 there, on its loopback, is the access here.
+ * the way back, that machine's work on this phone: a port there (Settings.backPort), on its loopback, is the access here.
  *
  * The access is an sshd on this phone's loopback for the way back, and on the VPN's address (NetBird, Tailscale) where
  * a person let other machines in; never on Wi-Fi. It takes keys only. Whoever has one works as this app: with all of
@@ -100,8 +100,8 @@ final class Ssh {
         if (!tunnel.alive() && tunnel.lastLine().contains("remote port forwarding failed")) {
             try { runtime.output(20, connect(target, new String[0], "free")); } catch (IOException ignored) { }
         }
-        String here = "127.0.0.1:" + settings.port(), access = "127.0.0.1:" + PORT;
-        String[] ways = settings.back() ? new String[] {"-L", here + ":" + here, "-R", access + ":" + access} : new String[] {"-L", here + ":" + here};
+        String here = "127.0.0.1:" + settings.port(), back = "127.0.0.1:" + settings.backPort() + ":127.0.0.1:" + PORT;
+        String[] ways = settings.back() ? new String[] {"-L", here + ":" + here, "-R", back} : new String[] {"-L", here + ":" + here};
         String[] command = connect(target, ways, "hold");
         tunnel.tend(String.join(" ", command), command);
     }
@@ -125,16 +125,16 @@ final class Ssh {
     }
 
     static final class Pairing {
-        final int port;
+        final int port, back;
         /** The key that machine works here with; its Roam's one-time sign-in link, or null. */
         final String key, link;
 
-        Pairing(int port, String key, String link) { this.port = port; this.key = key; this.link = link; }
+        Pairing(int port, int back, String key, String link) { this.port = port; this.back = back; this.key = key; this.link = link; }
     }
 
     /** Pairs with a machine whose host key a person trusted: signs in once by password and runs assets/pair.sh there. */
-    Pairing pair(Settings.Target target, String password) throws IOException, InterruptedException {
-        String host = key("host"), values = "phone_key='" + key("id") + "'\nphone_user='" + user() + "'\nphone_host='"
+    Pairing pair(Settings.Target target, String password, String name) throws IOException, InterruptedException {
+        String host = key("host"), values = "phone_name='" + name + "'\nphone_key='" + key("id") + "'\nphone_user='" + user() + "'\nphone_host='"
                 + host.substring(0, host.lastIndexOf(' ')) + "'\n";
         File script = new File(folder(), "pair.sh"), ask = new File(folder(), "ask.sh");
         Runtime.write(script, values + runtime.asset("pair.sh"));
@@ -154,10 +154,10 @@ final class Ssh {
             script.delete();
             ask.delete();
         }
-        java.util.regex.Matcher paired = java.util.regex.Pattern.compile("(?m)^PAIRED ([0-9]{1,5}) (ssh-ed25519 .+)$").matcher(said);
+        java.util.regex.Matcher paired = java.util.regex.Pattern.compile("(?m)^PAIRED ([0-9]{1,5}) ([0-9]{1,5}) (ssh-ed25519 .+)$").matcher(said);
         java.util.regex.Matcher link = java.util.regex.Pattern.compile("(?m)^LINK (\\S+)$").matcher(said);
-        if (!paired.find() || Settings.parseKeys(paired.group(2)) == null) throw new IOException(said);
-        return new Pairing(Integer.parseInt(paired.group(1)), paired.group(2).trim(), link.find() ? link.group(1) : null);
+        if (!paired.find() || Settings.parseKeys(paired.group(3)) == null) throw new IOException(said);
+        return new Pairing(Integer.parseInt(paired.group(1)), Integer.parseInt(paired.group(2)), paired.group(3).trim(), link.find() ? link.group(1) : null);
     }
 
     boolean accessible() { return access.alive(); }
