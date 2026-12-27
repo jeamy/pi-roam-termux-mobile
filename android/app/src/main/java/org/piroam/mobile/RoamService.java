@@ -15,11 +15,11 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 
 /**
- * Keeps Pi Roam running: installs it, starts its server and looks after it. Roam's own supervisor restarts a server
- * that crashed; this service starts both again when Android killed them.
+ * Keeps what the settings ask for running: this phone's Roam, the SSH access to it and the tunnel to another Roam.
+ * Roam's own supervisor restarts a server that crashed; this service starts both again when Android killed them.
  */
 public final class RoamService extends Service {
-    enum State { INSTALLING, STARTING, RUNNING, STOPPED, FAILED }
+    enum State { INSTALLING, STARTING, CONNECTING, RUNNING, STOPPED, FAILED }
 
     interface Listener { void changed(State state, String detail); }
 
@@ -33,6 +33,11 @@ public final class RoamService extends Service {
     private static String detail = "";
     private static Listener listener;
 
+    /** Set when the settings changed or a person asks to try again: look now. */
+    private static final Object POKE = new Object();
+    private static boolean poked;
+    private static volatile String accessAddress;
+
     private Runtime runtime;
     private Thread keeper;
     private PowerManager.WakeLock wakeLock;
@@ -44,13 +49,21 @@ public final class RoamService extends Service {
 
     static State state() { return state; }
 
+    /** Where the SSH access listens now, or null. */
+    static String accessAddress() { return accessAddress; }
+
+    static void poke(Context context) {
+        synchronized (POKE) { poked = true; POKE.notifyAll(); }
+        start(context);
+    }
+
     static void start(Context context) { context.startForegroundService(new Intent(context, RoamService.class)); }
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        startForeground(1, notification(state == State.RUNNING ? R.string.running : R.string.starting));
+        startForeground(1, notification(state == State.RUNNING ? runningText() : R.string.starting));
         if (intent != null && STOP.equals(intent.getAction())) {
             stopRoam();
             return START_NOT_STICKY;
@@ -69,35 +82,67 @@ public final class RoamService extends Service {
     }
 
     private void keep() {
+        Ssh ssh = new Ssh(this, runtime);
         try {
             if (!runtime.installed()) {
                 say(State.INSTALLING, "");
                 runtime.install();
             }
-            say(State.STARTING, "");
-            begin();
-            say(State.RUNNING, "");
-            int missed = 0;
+            ssh.endLeftovers();
+            String failure = null; // why this phone's Roam did not start: tried again only when asked
+            int missed = 2;
+            boolean first = true;
             long last = SystemClock.elapsedRealtime();
             while (true) {
-                Thread.sleep(CHECK_MS);
+                Settings settings = new Settings(this);
+                ssh.tend(settings);
+                accessAddress = ssh.accessible() ? ssh.vpnAddress() : null;
+                boolean up = Runtime.listening(Runtime.PORT);
+                if (!settings.local()) {
+                    if (up) { runtime.roam(40, "stop"); runtime.log("the server stopped: turned off"); }
+                    missed = 2;
+                } else if (up && !first) {
+                    missed = 0;
+                } else if (failure == null && ++missed >= 2) { // once is a restart asked for on Roam's Plugins page
+                    if (!settings.central()) say(State.STARTING, "");
+                    try {
+                        begin();
+                        missed = 0;
+                    } catch (java.io.IOException e) {
+                        failure = String.valueOf(e.getMessage());
+                    }
+                }
+                first = false;
+                if (settings.central()) {
+                    boolean through = Runtime.listening(settings.port());
+                    say(through ? State.RUNNING : State.CONNECTING, through ? "" : ssh.tunnelTrouble());
+                } else if (failure != null) say(State.FAILED, failure);
+                else say(missed < 2 ? State.RUNNING : State.STARTING, "");
+
+                if (look(settings.central() && !Runtime.listening(settings.port()) ? 3000 : CHECK_MS)) failure = null;
                 long now = SystemClock.elapsedRealtime();
-                if (now - last > 4 * CHECK_MS) runtime.log("the app was asleep for " + (now - last) / 1000 + " s");
+                if (now - last > 4 * CHECK_MS + 180_000) runtime.log("no look for " + (now - last) / 1000 + " s: the phone slept");
                 last = now;
-                missed = Runtime.listening() ? 0 : missed + 1;
-                if (missed < 2) continue; // once: a restart asked for on Roam's Plugins page
-                runtime.log("the server is gone: starting it again");
-                say(State.STARTING, "");
-                begin();
-                say(State.RUNNING, "");
-                missed = 0;
             }
         } catch (InterruptedException e) {
             // stopRoam
         } catch (Exception e) {
-            runtime.log("failed: " + e.getMessage());
+            runtime.log("failed: " + e);
             say(State.FAILED, String.valueOf(e.getMessage()));
             MAIN.post(() -> { release(); stopForeground(false); stopSelf(); });
+        } finally {
+            ssh.stop();
+            accessAddress = null;
+        }
+    }
+
+    /** Waits for the next look; true when somebody asked for it. */
+    private static boolean look(long ms) throws InterruptedException {
+        synchronized (POKE) {
+            if (!poked) POKE.wait(ms);
+            boolean asked = poked;
+            poked = false;
+            return asked;
         }
     }
 
@@ -138,22 +183,27 @@ public final class RoamService extends Service {
 
     private void say(State next, String words) {
         MAIN.post(() -> {
+            if (state == next && detail.equals(words)) return;
             state = next;
             detail = words;
-            int text = next == State.RUNNING ? R.string.running : next == State.FAILED ? R.string.failed
-                    : next == State.STOPPED ? R.string.stopped : R.string.starting;
+            int text = next == State.RUNNING ? runningText() : next == State.FAILED ? R.string.failed
+                    : next == State.STOPPED ? R.string.stopped : next == State.CONNECTING ? R.string.connecting : R.string.starting;
             if (next != State.STOPPED) getSystemService(NotificationManager.class).notify(1, notification(text));
             if (listener != null) listener.changed(next, words);
         });
     }
+
+    private int runningText() { return new Settings(this).central() ? R.string.connected : R.string.running; }
 
     private Notification notification(int text) {
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL, "Pi Roam", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, RoamService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent settings = PendingIntent.getActivity(this, 2, new Intent(this, SettingsActivity.class), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL).setContentTitle("Pi Roam").setContentText(getString(text))
                 .setSmallIcon(R.drawable.ic_notification).setContentIntent(open).setOngoing(true)
+                .addAction(new Notification.Action.Builder(null, getString(R.string.settings), settings).build())
                 .addAction(new Notification.Action.Builder(null, getString(R.string.stop), stop).build()).build();
     }
 

@@ -1,0 +1,5 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="settings" android:shortcutShortLabel="@string/settings" android:icon="@drawable/ic_foreground">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="org.piroam.mobile" android:targetClass="org.piroam.mobile.SettingsActivity" />
+    </shortcut>
+</shortcuts>

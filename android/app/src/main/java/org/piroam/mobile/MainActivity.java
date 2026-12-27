@@ -9,7 +9,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
 import android.os.PowerManager;
-import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.webkit.ValueCallback;
@@ -33,7 +32,8 @@ public final class MainActivity extends Activity implements RoamService.Listener
     private LinearLayout status;
     private TextView words;
     private Button start;
-    private boolean loaded, signingIn;
+    private boolean signingIn;
+    private String loaded; // the origin shown, or null
     private ValueCallback<Uri[]> files;
 
     @Override
@@ -55,12 +55,16 @@ public final class MainActivity extends Activity implements RoamService.Listener
         words.setPadding(48, 48, 48, 48);
         start = new Button(this);
         start.setText(R.string.start);
-        start.setOnClickListener(v -> RoamService.start(this));
+        start.setOnClickListener(v -> RoamService.poke(this));
         status = new LinearLayout(this);
         status.setOrientation(LinearLayout.VERTICAL);
         status.setGravity(Gravity.CENTER);
         status.addView(words);
         status.addView(start, new LinearLayout.LayoutParams(-2, -2));
+        Button settings = new Button(this);
+        settings.setText(R.string.settings);
+        settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        status.addView(settings, new LinearLayout.LayoutParams(-2, -2));
         status.setBackgroundColor(Color.BLACK);
         words.setTextColor(Color.WHITE);
 
@@ -80,7 +84,7 @@ public final class MainActivity extends Activity implements RoamService.Listener
         getPreferences(MODE_PRIVATE).edit().putBoolean("asked", true).apply();
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 0);
         if (getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())) return;
-        open(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+        open(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
     }
 
     @Override protected void onStart() { super.onStart(); RoamService.listen(this); }
@@ -89,21 +93,24 @@ public final class MainActivity extends Activity implements RoamService.Listener
 
     @Override
     public void changed(RoamService.State state, String detail) {
+        String origin = new Settings(this).origin();
         boolean running = state == RoamService.State.RUNNING;
-        if (running && !loaded) { loaded = true; web.loadUrl(Runtime.ORIGIN + "/"); }
+        if (running && !origin.equals(loaded)) { loaded = origin; web.loadUrl(origin + "/"); }
         // a page once shown stays through a short restart: Roam's page connects again by itself
-        boolean page = running || (loaded && state == RoamService.State.STARTING);
+        boolean page = running || (origin.equals(loaded)
+                && (state == RoamService.State.STARTING || state == RoamService.State.CONNECTING));
         status.setVisibility(page ? View.GONE : View.VISIBLE);
-        if (state == RoamService.State.STOPPED || state == RoamService.State.FAILED) loaded = false;
+        if (state == RoamService.State.STOPPED || state == RoamService.State.FAILED) loaded = null;
         start.setVisibility(state == RoamService.State.STOPPED || state == RoamService.State.FAILED ? View.VISIBLE : View.GONE);
         int text = state == RoamService.State.INSTALLING ? R.string.installing : state == RoamService.State.STOPPED ? R.string.stopped
+                : state == RoamService.State.CONNECTING ? R.string.connecting
                 : state == RoamService.State.FAILED ? R.string.failed : R.string.starting;
         words.setText(detail.isEmpty() ? getString(text) : getString(text) + "\n\n" + detail);
     }
 
     /** This phone's person owns this Pi: a page without a sign-in gets a fresh one-time link. */
     private void signIn() {
-        if (signingIn) return;
+        if (signingIn || new Settings(this).central()) return;
         signingIn = true;
         new Thread(() -> {
             try {
@@ -117,8 +124,20 @@ public final class MainActivity extends Activity implements RoamService.Listener
         }, "sign-in").start();
     }
 
-    private static boolean isPi(Uri uri) {
-        return "http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost()) && uri.getPort() == Runtime.PORT;
+    /** Another Roam's one-time link, pasted in the settings: opened through the tunnel. */
+    static final String LINK = "link";
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String link = intent.getStringExtra(LINK);
+        if (link == null || !isPi(Uri.parse(link))) return;
+        loaded = new Settings(this).origin();
+        web.loadUrl(link);
+    }
+
+    private boolean isPi(Uri uri) {
+        return (uri.getScheme() + "://" + uri.getEncodedAuthority()).equals(new Settings(this).origin());
     }
 
     private void open(Intent intent) {
@@ -149,7 +168,7 @@ public final class MainActivity extends Activity implements RoamService.Listener
 
         @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (request.isForMainFrame()) view.postDelayed(() -> view.loadUrl(Runtime.ORIGIN + "/"), 3000);
+            if (request.isForMainFrame()) view.postDelayed(() -> view.loadUrl(new Settings(MainActivity.this).origin() + "/"), 3000);
         }
 
         @Override

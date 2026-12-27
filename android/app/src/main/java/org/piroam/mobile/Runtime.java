@@ -30,11 +30,12 @@ import java.util.regex.Pattern;
  *   versions/<hash>/   usr (Termux programs) and app (Pi Roam), one folder per payload, never changed once complete
  *   current            the hash of the version in use
  *   home, tmp, run     the data: kept over updates
+ *   ssh                keys and settings of the SSH access and the tunnel (Ssh)
  *   backups/<time>     Pi's data as it was before an update's first start
  */
 final class Runtime {
-    static final int PORT = 8799;
-    static final String ORIGIN = "http://127.0.0.1:" + PORT;
+    /** Not Roam's usual 8799: a Roam elsewhere refuses a page asked at another port than its own, so its tunnel needs that one. */
+    static final int PORT = 8798;
     private static final Pattern OWNER_LINK = Pattern.compile("http://127\\.0\\.0\\.1:\\d+/_pi-roam/sign-in/owner/#\\S+");
     private static final int KEPT_BACKUPS = 2;
 
@@ -122,28 +123,11 @@ final class Runtime {
 
     /** Runs `pi-roam <args>` and returns what it printed. */
     String roam(long seconds, String... args) throws IOException, InterruptedException {
-        File version = version(read(new File(root, "current")));
-        java.util.List<String> command = new java.util.ArrayList<>();
-        command.add(new File(version, "usr/bin/node").getPath());
-        command.add(new File(version, "app/node_modules/@earendil-works/pi-roam/dist/pi-roam.js").getPath());
-        command.addAll(java.util.Arrays.asList(args));
-        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).directory(new File(root, "home"));
-        environment(builder.environment(), version);
-        // a file, not a pipe: the server started in the background may keep the output open
-        File output = File.createTempFile("roam", ".out", context.getCacheDir());
-        try {
-            Process process = builder.redirectOutput(output).start();
-            process.getOutputStream().close();
-            if (!process.waitFor(seconds, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                throw new IOException("pi-roam " + String.join(" ", args) + " took longer than " + seconds + " s");
-            }
-            String said = read(output);
-            if (process.exitValue() != 0) throw new IOException(said);
-            return said == null ? "" : said;
-        } finally {
-            output.delete();
-        }
+        String[] command = new String[args.length + 2];
+        command[0] = usr() + "/bin/node";
+        command[1] = new File(usr()).getParent() + "/app/node_modules/@earendil-works/pi-roam/dist/pi-roam.js";
+        System.arraycopy(args, 0, command, 2, args.length);
+        return output(seconds, command);
     }
 
     /** Starts Pi's server unless it runs, and answers a fresh one-time link that signs its owner in. */
@@ -151,6 +135,50 @@ final class Runtime {
         Matcher link = OWNER_LINK.matcher(roam(180, "start", "--port", String.valueOf(PORT)));
         if (!link.find()) throw new IOException("pi-roam printed no sign-in link");
         return link.group();
+    }
+
+    File folder(String name) throws IOException {
+        File folder = new File(root, name);
+        privateFolder(folder);
+        return folder;
+    }
+
+    /** The folder of the Termux programs in use. */
+    String usr() throws IOException { return version(read(new File(root, "current"))).getPath() + "/usr"; }
+
+    /** A program of ours, not started yet, its output in `log`. */
+    ProcessBuilder program(File log, String... command) throws IOException {
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).directory(folder("home")).redirectOutput(log);
+        environment(builder.environment(), version(read(new File(root, "current"))));
+        return builder;
+    }
+
+    /** Runs a program of ours and returns what it printed; an exit code but 0 throws it. */
+    String output(long seconds, String... command) throws IOException, InterruptedException {
+        File log = File.createTempFile("run", ".out", context.getCacheDir());
+        try {
+            Process process = program(log, command).start();
+            process.getOutputStream().close();
+            if (!process.waitFor(seconds, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                throw new IOException(new File(command[0]).getName() + " took longer than " + seconds + " s");
+            }
+            String said = read(log);
+            if (process.exitValue() != 0) throw new IOException(said);
+            return said;
+        } finally {
+            log.delete();
+        }
+    }
+
+    /** The environment as a shell script, for commands that come in over SSH. */
+    String environmentScript() throws IOException {
+        Map<String, String> env = new java.util.TreeMap<>();
+        environment(env, version(read(new File(root, "current"))));
+        StringBuilder script = new StringBuilder();
+        for (Map.Entry<String, String> entry : env.entrySet())
+            script.append("export ").append(entry.getKey()).append("='").append(entry.getValue()).append("'\n");
+        return script.toString();
     }
 
     private void environment(Map<String, String> env, File version) {
@@ -178,9 +206,9 @@ final class Runtime {
         env.put("TERMUX_APP__LEGACY_DATA_DIR", root.getParent());
     }
 
-    static boolean listening() {
+    static boolean listening(int port) {
         try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress("127.0.0.1", PORT), 1000);
+            socket.connect(new InetSocketAddress("127.0.0.1", port), 1000);
             return true;
         } catch (IOException e) {
             return false;
@@ -236,7 +264,7 @@ final class Runtime {
         return text.toString();
     }
 
-    private static String read(File file) throws IOException {
+    static String read(File file) throws IOException {
         if (!file.isFile()) return null;
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (InputStream in = new java.io.FileInputStream(file)) {
@@ -246,7 +274,7 @@ final class Runtime {
         return bytes.toString("UTF-8").trim();
     }
 
-    private static void write(File file, String text) throws IOException {
+    static void write(File file, String text) throws IOException {
         File partial = new File(file.getPath() + ".tmp");
         try (FileOutputStream out = new FileOutputStream(partial)) {
             out.write(text.getBytes(StandardCharsets.UTF_8));
