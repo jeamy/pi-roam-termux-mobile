@@ -1,5 +1,22 @@
 # pi-roam-termux-mobile
 
+> [!CAUTION]
+> ## ⚠️ DO NOT TRY THIS AT HOME
+>
+> **This is alpha software, and it is dangerous.** It is a personal experiment, not a product.
+>
+> - **AI agents run shell commands on your phone**, without asking before each one. They can delete or leak whatever the
+>   app can reach: its files, your sessions and the sign-ins to your model providers.
+> - **It opens SSH in both directions.** A paired computer has full access to this app, and the app's page of your
+>   computer's Roam is signed in as its owner: whoever holds your unlocked phone can run commands on your computer.
+> - **It works around Android's safeguards:** an old target SDK so that it can run its own programs, no battery limits, a
+>   patched ownership check in Pi Roam, and a debug-signed, debuggable APK.
+> - **It can cost money and data.** Agents use paid models, updates may break or lose your data, and nobody has audited
+>   the security.
+>
+> Use it only on a spare phone without personal data, with accounts you can afford to lose. No warranty, no support:
+> **entirely at your own risk.**
+
 English · [Deutsch](docs/README.de.md)
 
 [Pi Roam](https://www.npmjs.com/package/@earendil-works/pi-roam) as an Android app: the server runs on the phone, and the
@@ -10,7 +27,7 @@ phone.
 
 *A session in the phone's Roam. At the top, the app's bar: phone or computer, connection, settings.*
 
-**Status 0.5.1: prototype.** aarch64 only, sideload only (targetSdk 28), debug-signed, tested on Android 12. Successor to `pi-termux-mobile`, without its own sessions, accounts and pages.
+**Status 0.5.1: alpha.** aarch64 only, sideload only (targetSdk 28), debug-signed, tested on Android 12. Successor to `pi-termux-mobile`, without its own sessions, accounts and pages.
 
 ## What's inside
 
