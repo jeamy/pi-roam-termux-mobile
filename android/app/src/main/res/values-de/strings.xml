@@ -48,4 +48,7 @@
     <string name="name">Name des Telefons am PC (für ssh und Pi Roam)</string>
     <string name="bad_name">Name: nur Kleinbuchstaben, Ziffern und Bindestriche, höchstens 31</string>
     <string name="name_taken">%1$s ist in der SSH-Konfiguration des PCs schon vergeben</string>
+    <string name="language">Sprache</string>
+    <string name="language_phone">Wie das Telefon</string>
+    <string name="language_note">Roams Oberfläche zieht mit, solange dort „Browsersprache“ gewählt ist (Deine Einstellungen → Präferenzen → Sprache und Region).</string>
 </resources>

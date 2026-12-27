@@ -38,6 +38,9 @@ public final class RoamService extends Service {
     private static boolean poked;
     private static volatile String accessAddress;
 
+    private static RoamService running; // main thread only
+    private Context words; // in the language chosen
+
     private Runtime runtime;
     private Thread keeper;
     private PowerManager.WakeLock wakeLock;
@@ -61,6 +64,14 @@ public final class RoamService extends Service {
         poke(context);
     }
 
+    /** The language changed: the running service's notification too. On the main thread. */
+    static void speak() {
+        RoamService service = running;
+        if (service == null) return;
+        service.words = Settings.inLanguage(service.getApplicationContext());
+        service.getSystemService(NotificationManager.class).notify(1, service.notification(service.text(state)));
+    }
+
     static void poke(Context context) {
         synchronized (POKE) { poked = true; POKE.notifyAll(); }
         start(context);
@@ -68,11 +79,18 @@ public final class RoamService extends Service {
 
     static void start(Context context) { context.startForegroundService(new Intent(context, RoamService.class)); }
 
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        running = this;
+        words = Settings.inLanguage(getApplicationContext());
+    }
+
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        startForeground(1, notification(state == State.RUNNING ? runningText() : R.string.starting));
+        startForeground(1, notification(text(state == State.STOPPED ? State.STARTING : state)));
         if (intent != null && STOP.equals(intent.getAction())) {
             stopRoam();
             return START_NOT_STICKY;
@@ -195,11 +213,14 @@ public final class RoamService extends Service {
             if (state == next && detail.equals(words)) return;
             state = next;
             detail = words;
-            int text = next == State.RUNNING ? runningText() : next == State.FAILED ? R.string.failed
-                    : next == State.STOPPED ? R.string.stopped : next == State.CONNECTING ? R.string.connecting : R.string.starting;
-            if (next != State.STOPPED) getSystemService(NotificationManager.class).notify(1, notification(text));
+            if (next != State.STOPPED) getSystemService(NotificationManager.class).notify(1, notification(text(next)));
             if (listener != null) listener.changed(next, words);
         });
+    }
+
+    private int text(State of) {
+        return of == State.RUNNING ? runningText() : of == State.FAILED ? R.string.failed
+                : of == State.STOPPED ? R.string.stopped : of == State.CONNECTING ? R.string.connecting : R.string.starting;
     }
 
     private int runningText() { return new Settings(this).central() ? R.string.connected : R.string.running; }
@@ -210,14 +231,15 @@ public final class RoamService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, RoamService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent settings = PendingIntent.getActivity(this, 2, new Intent(this, SettingsActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, CHANNEL).setContentTitle("Pi Roam").setContentText(getString(text))
+        return new Notification.Builder(this, CHANNEL).setContentTitle("Pi Roam").setContentText(words.getString(text))
                 .setSmallIcon(R.drawable.ic_notification).setContentIntent(open).setOngoing(true)
-                .addAction(new Notification.Action.Builder(null, getString(R.string.settings), settings).build())
-                .addAction(new Notification.Action.Builder(null, getString(R.string.stop), stop).build()).build();
+                .addAction(new Notification.Action.Builder(null, words.getString(R.string.settings), settings).build())
+                .addAction(new Notification.Action.Builder(null, words.getString(R.string.stop), stop).build()).build();
     }
 
     @Override
     public void onDestroy() {
+        running = null;
         if (keeper != null) keeper.interrupt();
         release();
         super.onDestroy();

@@ -31,9 +31,12 @@ public final class SettingsActivity extends Activity {
     private LinearLayout paired;
     private final Runnable refresh = this::showState;
 
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(Settings.inLanguage(base)); }
+
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        setTitle(R.string.settings); // the manifest's label is in the phone's language
         settings = new Settings(this);
         ssh = new Ssh(this, new Runtime(this));
         page = new LinearLayout(this);
@@ -89,6 +92,26 @@ public final class SettingsActivity extends Activity {
         // at once, as switches do; on needs a key
         allow.setOnCheckedChangeListener((view, on) -> saveAccess(allow));
         access = code();
+
+        heading(R.string.language);
+        String[] tags = {"", "de", "en"}, names = {getString(R.string.language_phone), "Deutsch", "English"};
+        android.widget.RadioGroup languages = new android.widget.RadioGroup(this);
+        for (int i = 0; i < tags.length; i++) {
+            String tag = tags[i];
+            android.widget.RadioButton choice = new android.widget.RadioButton(this);
+            choice.setId(View.generateViewId());
+            choice.setText(names[i]);
+            languages.addView(choice);
+            if (tag.equals(Settings.language(this))) languages.check(choice.getId());
+            choice.setOnClickListener(v -> {
+                if (tag.equals(Settings.language(this))) return;
+                settings.store.edit().putString("language", tag).commit();
+                RoamService.speak();
+                recreate();
+            });
+        }
+        page.addView(languages);
+        text(getString(R.string.language_note));
     }
 
     @Override

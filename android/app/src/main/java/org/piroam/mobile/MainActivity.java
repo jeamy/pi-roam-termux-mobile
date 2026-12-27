@@ -35,12 +35,16 @@ public final class MainActivity extends Activity implements RoamService.Listener
     private TextView words;
     private Button start;
     private boolean signingIn;
+    private String language;
     private String loaded; // the origin shown, or null
     private ValueCallback<Uri[]> files;
+
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(Settings.inLanguage(base)); }
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        language = Settings.language(this);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -136,7 +140,11 @@ public final class MainActivity extends Activity implements RoamService.Listener
         open(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
     }
 
-    @Override protected void onStart() { super.onStart(); RoamService.listen(this); }
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (!language.equals(Settings.language(this))) recreate(); else RoamService.listen(this);
+    }
 
     @Override protected void onStop() { RoamService.listen(null); super.onStop(); }
 

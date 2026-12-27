@@ -1,59 +1,91 @@
 # pi-roam-termux-mobile
 
-Pi Roam als Android-App: Der Server läuft auf dem Telefon in einem Foreground-Service, die WebView zeigt Roams eigene
-Oberfläche. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
+[Pi Roam](https://www.npmjs.com/package/@earendil-works/pi-roam) als Android-App: Der Server läuft auf dem Telefon, die
+App zeigt Roams eigene Oberfläche. Mit einem Tipp wechselt sie zum Roam auf dem PC, und der PC kann umgekehrt auf dem
+Telefon arbeiten.
 
-**Stand 0.4.1: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert.
+<img src="docs/screens/session.png" width="300" alt="Eine Session im Roam auf dem Telefon: Der Agent antwortet, dass er auf einem Android-Gerät läuft. Darüber die Leiste der App mit Phone, Computer, Verbindungspunkt und Zahnrad.">
+
+*Eine Session im Roam auf dem Telefon. Oben die Leiste der App: Telefon oder PC, Verbindung, Einstellungen.*
+
+**Stand 0.5.1: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert, getestet auf einem Xiaomi Mi 10T Lite
+mit Android 12. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
 
 ## Was drin ist
 
 - Node.js 26.15.1, bash, git, ripgrep, npm, OpenSSH und weitere aus Termux (`runtime/termux.lock`, mit SHA-256)
 - `@earendil-works/pi-roam` 1.12.0 (`runtime/package-lock.json`)
 
-Der Server lauscht nur auf `127.0.0.1:8798`. Die App meldet sich mit Roams einmaligem Besitzer-Link selbst an.
+Der Server lauscht nur auf `127.0.0.1:8798`. Die App meldet sich mit Roams einmaligem Besitzer-Link selbst an. Ein
+Foreground-Service hält ihn am Laufen und startet ihn neu, wenn Android ihn beendet hat.
+
+## Installieren
+
+1. APK bauen (unten) und mit `scripts/install.sh [adb-Serial]` installieren. MIUI fragt dabei am Telefon nach: innerhalb von
+   etwa 10 Sekunden auf „Installieren“ tippen.
+2. App öffnen. Das Einrichten dauert beim ersten Start etwa eine halbe Minute und braucht 700 MB freien Speicher.
+3. Damit Android die App im Hintergrund laufen lässt: Akku auf „Keine Beschränkungen“ stellen und Autostart erlauben.
+4. In Roam bei einem Modellanbieter anmelden.
 
 ## Bedienung
 
-Die Leiste über Roams Seite schaltet zwischen dem Roam auf dem **Telefon** und dem des gekoppelten **PC** um, der Punkt
-zeigt die Verbindung, das Zahnrad öffnet die Einstellungen der App.
+Die Leiste über Roams Seite schaltet zwischen dem Roam auf dem **Telefon** und dem des gekoppelten **PC** um. Der Punkt
+zeigt den Stand (grün: läuft, gelb: startet oder verbindet, rot: steht), das Zahnrad öffnet die Einstellungen der App.
+Beenden geht über die Benachrichtigung. Die beiden Roams bleiben getrennt, nichts wird synchronisiert.
 
-**PC koppeln:** `benutzer@adresse` und einmal das Passwort dort. Den Host-Schlüssel bestätigt man vorher. Danach hält das
-Telefon eine SSH-Verbindung zum PC, die beides trägt:
+**Sprache:** Deutsch, Englisch oder wie das Telefon (Einstellungen, ganz unten). Roams Oberfläche zieht mit, solange dort
+„Browsersprache“ gewählt ist.
 
-- hin: das Roam des PCs (`127.0.0.1:8799` auf beiden Seiten; Roam nimmt nur Seiten unter seinem eigenen Port an)
-- zurück: ein Port auf dem Loopback des PCs (ab 8022, je Telefon einer) führt zum `sshd` der App. Den Namen des Telefons
-  wählt man beim Koppeln: `ssh <name>`, oder in Roam als SSH-Host mit der SSH-Einrichtung dieses Rechners. Zum Umbenennen
-  neu koppeln; Schlüssel und Port bleiben
+### PC koppeln
 
-Beim Koppeln läuft `assets/pair.sh` am PC. Es legt den Ordner `~/.ssh/pi-roam-phones` an, eine `Include`-Zeile oben in
-`config` und eine Zeile in `authorized_keys`: Dieser Schlüssel darf nur den Tunnel halten und seinen letzten, toten beenden.
-„Kopplung aufheben“ wirkt nur am Telefon; am PC die genannten Zeilen und Dateien löschen.
+In den Einstellungen `benutzer@adresse` des PCs, einen Namen für das Telefon und einmal das Passwort am PC eingeben, dann
+den Host-Schlüssel vergleichen und bestätigen. Das Passwort wird nicht gespeichert. Danach hält das Telefon eine
+SSH-Verbindung zum PC, die beides trägt:
 
-NetBirds eigener SSH-Server fängt Port 22 auf der NetBird-Adresse ab: dann die LAN-Adresse des PCs nehmen (unterwegs über
-eine NetBird-Route) oder den NetBird-SSH-Server ausschalten.
+- **hin:** das Roam des PCs (`127.0.0.1:8799` auf beiden Seiten; Roam nimmt nur Seiten unter seinem eigenen Port an). Die
+  App meldet sich beim Koppeln dort an. Fehlt die Anmeldung später: am PC `pi-roam` ausführen und den Link in den
+  Einstellungen einfügen.
+- **zurück:** ein Port auf dem Loopback des PCs (ab 8022, je Telefon einer) führt zum `sshd` der App.
 
-**Weitere Rechner:** `sshd` auch auf der VPN-Adresse, Port 8022, nur mit den eingetragenen Schlüsseln, nie im WLAN. Jeder
-Schlüssel gibt vollen Zugriff auf diese App samt Daten und Anmeldungen des Roam auf dem Telefon.
+Damit der PC auf dem Telefon arbeitet, in dessen Roam einen SSH-Host mit dem gewählten Namen anlegen, Anmeldung
+„SSH-Einrichtung dieses Rechners“. In der Shell geht `ssh <name>`. Zum Umbenennen neu koppeln; Schlüssel und Port bleiben.
 
-Protokolle: `files/log/ssh-access.log`, `files/log/tunnel.log`.
+**Was am PC entsteht** (`assets/pair.sh`): der Ordner `~/.ssh/pi-roam-phones`, eine `Include`-Zeile oben in `~/.ssh/config`
+und eine Zeile in `~/.ssh/authorized_keys`. Dieser Schlüssel darf nur den Tunnel halten und seinen letzten, toten beenden.
+„Kopplung aufheben“ wirkt nur am Telefon; am PC den Ordner und die beiden Zeilen löschen.
 
-## Bauen und installieren
+**NetBird:** Sein eigener SSH-Server fängt Port 22 auf der NetBird-Adresse ab. Dann die LAN-Adresse des PCs nehmen
+(unterwegs über eine NetBird-Route) oder den NetBird-SSH-Server ausschalten.
 
-Braucht Node/npm, Python 3.11+, `ar`, GNU tar und zstd. `tools` ist ein Link auf die Toolchain in `../pi-termux-mobile/tools`
-(JDK 21, Android SDK); `android/local.properties` nennt das SDK (`sdk.dir=…`).
+### Weitere Rechner über das VPN
+
+Der `sshd` lauscht auf Wunsch auch auf der VPN-Adresse des Telefons (NetBird, Tailscale), Port 8022, nur für die
+eingetragenen öffentlichen Schlüssel und nie im WLAN. Das passt für „Pis Schlüssel“ in einem anderen Roam.
+
+### Sicherheit
+
+Wer mit einem Schlüssel auf dem Telefon arbeitet, der gekoppelte PC eingeschlossen, hat vollen Zugriff auf diese App: Dateien,
+Sitzungen und gespeicherte Anmeldungen des Roam auf dem Telefon, aber auf nichts anderes dort. Passwörter nimmt der `sshd` nicht an.
+
+## Bauen und testen
+
+Braucht Node/npm, Python 3.11+, `curl`, `ar`, GNU tar und zstd. `tools` ist ein Link auf die Toolchain in
+`../pi-termux-mobile/tools` (JDK 21, Android SDK); `android/local.properties` nennt das SDK (`sdk.dir=…`).
 
     cd android && JAVA_HOME=$PWD/../tools/jdk21 ./gradlew assembleDebug && cd ..
     scripts/install.sh [adb-Serial]
     python3 -m unittest discover -s test
 
+Die Tests prüfen die Patches und die Kopplung gegen einen echten `sshd` auf dem Loopback, in einem eigenen Home.
+
 `scripts/prepare-runtime.py` läuft vor jedem Build und baut `payload.bin` nur neu, wenn sich etwas geändert hat. Termux
 behält alte Paketversionen nicht: Fehlt eine, `scripts/lock-termux.py` ausführen. Die geladenen Pakete bleiben in `build/debs`.
 
-## Anpassungen für Android (`scripts/patches.py`)
+### Anpassungen für Android (`scripts/patches.py`)
 
 - Roam lehnt Config-Ordner ab, deren übergeordnete Ordner Fremden gehören. `/data` und `/data/data` gehören bei Android
   uid 1000 (system). Genau das wird für durchquerte Ordner erlaubt, sonst nichts. Passt der Code nicht mehr, bricht der Build ab.
-- Feste Termux-Pfade in `bash` und `sshd`, Shebangs in `usr/bin`.
+- Feste Termux-Pfade in `bash` und `sshd`, Shebangs der Skripte in `usr/bin`.
 
 ## Daten auf dem Telefon
 
@@ -61,13 +93,16 @@ behält alte Paketversionen nicht: Fehlt eine, `scripts/lock-termux.py` ausführ
 
 | Ordner | Inhalt |
 |---|---|
-| `versions/` | Programme je Paketstand; ein Update wird daneben entpackt und erst vollständig umgeschaltet |
+| `versions/` | Programme je Paketstand; ein Update wird daneben entpackt und erst vollständig umgeschaltet, der vorige bleibt |
 | `home/` | Roams Daten, Config und Plugins, bleibt bei Updates |
-| `backups/` | Roams Daten vor den letzten zwei Updates |
+| `ssh/` | Schlüssel und Einstellungen für Tunnel und `sshd` |
+| `backups/` | Roams Daten vor den letzten zwei Updates der Programme |
 
-`files/log/app.log` nennt Starts, Abbrüche und Schlafphasen. Deinstallieren löscht alles.
+Protokolle in `files/log/`: `app.log` (Starts, Abbrüche, Schlafphasen), `tunnel.log`, `ssh-access.log`. Lesen mit
+`adb shell run-as org.piroam.mobile cat files/log/app.log`. Deinstallieren löscht alles.
 
 ## Offen
 
 - Verhalten bei ausgeschaltetem Display über Stunden (MIUI, Phantom-Process-Killer ab Android 12)
-- Downloads aus der WebView
+- Wiederverbinden des Tunnels nach einem Netzwechsel, bisher nur am PC nachgestellt
+- Downloads aus der Oberfläche; Wiederherstellen einer Sicherung geht nur von Hand

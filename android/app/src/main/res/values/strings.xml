@@ -48,4 +48,7 @@
     <string name="name">What the computer calls this phone (ssh, Pi Roam)</string>
     <string name="bad_name">Name: small letters, digits and dashes, at most 31</string>
     <string name="name_taken">%1$s already means another machine in that computer\'s ssh config</string>
+    <string name="language">Language</string>
+    <string name="language_phone">The phone\'s</string>
+    <string name="language_note">Roam\'s page follows it while its own language is set to the browser\'s (Your settings → Preferences → Language and region).</string>
 </resources>

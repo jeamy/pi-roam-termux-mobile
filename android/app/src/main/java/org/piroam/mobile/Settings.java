@@ -15,6 +15,28 @@ final class Settings {
 
     Settings(Context context) { store = context.getSharedPreferences("settings", Context.MODE_PRIVATE); }
 
+    /** "de", "en", or "" for the phone's language. */
+    static String language(Context context) {
+        return context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("language", "");
+    }
+
+    /** The context a part of the app runs in, in the language chosen; the page's "browser language" follows it. */
+    static Context inLanguage(Context context) {
+        String language = language(context);
+        android.os.LocaleList phone = android.content.res.Resources.getSystem().getConfiguration().getLocales();
+        android.os.LocaleList locales = phone;
+        if (!language.isEmpty()) {
+            java.util.Locale first = java.util.Locale.forLanguageTag(language);
+            // keep the phone's own variant (de-AT) where it has one
+            for (int i = phone.size() - 1; i >= 0; i--) if (phone.get(i).getLanguage().equals(language)) first = phone.get(i);
+            locales = new android.os.LocaleList(first);
+        }
+        android.os.LocaleList.setDefault(locales);
+        android.content.res.Configuration configuration = new android.content.res.Configuration();
+        configuration.setLocales(locales);
+        return context.createConfigurationContext(configuration);
+    }
+
     /** Shows the Roam on another machine instead of this phone's. */
     boolean central() { return store.getBoolean("central", false) && paired(); }
 
