@@ -95,16 +95,9 @@ public final class SettingsActivity extends Activity {
         keys = field(R.string.keys, settings.keys(), InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         keys.setTypeface(Typeface.MONOSPACE);
         keys.setTextSize(12);
-        button(R.string.save, () -> {
-            String valid = Settings.parseKeys(keys.getText().toString());
-            if (valid == null) { say(getString(R.string.bad_keys)); return; }
-            settings.store.edit().putString("keys", valid).putBoolean("access", allow.isChecked()).apply();
-            RoamService.poke(this);
-            page.postDelayed(refresh, 2500);
-        });
-        allow.setOnCheckedChangeListener((view, on) -> {
-            if (!on) { settings.store.edit().putBoolean("access", false).apply(); RoamService.poke(this); page.postDelayed(refresh, 1500); }
-        });
+        button(R.string.save, () -> saveAccess(allow));
+        // at once, as switches do; on needs a key
+        allow.setOnCheckedChangeListener((view, on) -> saveAccess(allow));
         access = code();
     }
 
@@ -116,6 +109,20 @@ public final class SettingsActivity extends Activity {
             String line = ssh.tunnelKeyLine(settings.port());
             runOnUiThread(() -> keyLine.setText(line));
         });
+    }
+
+    private void saveAccess(Switch allow) {
+        String valid = Settings.parseKeys(keys.getText().toString());
+        if (allow.isChecked() && (valid == null || valid.isEmpty())) {
+            say(getString(valid == null ? R.string.bad_keys : R.string.no_keys));
+            settings.store.edit().putBoolean("access", false).apply();
+            allow.setChecked(false);
+        } else {
+            settings.store.edit().putString("keys", valid == null ? settings.keys() : valid).putBoolean("access", allow.isChecked()).apply();
+            if (valid == null) say(getString(R.string.bad_keys));
+        }
+        RoamService.poke(this);
+        page.postDelayed(refresh, 2500);
     }
 
     private void showAccess() {

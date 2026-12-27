@@ -39,4 +39,5 @@
     <string name="off">aus</string>
     <string name="not_ready">Pi Roam wird noch eingerichtet</string>
     <string name="settings_app">Roam-Einstellungen</string>
+    <string name="no_keys">Zuerst einen öffentlichen Schlüssel eintragen</string>
 </resources>

@@ -3,7 +3,7 @@
 Pi Roam als Android-App: Der Server läuft auf dem Telefon in einem Foreground-Service, die WebView zeigt Roams eigene
 Oberfläche. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
 
-**Stand 0.2.3: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert.
+**Stand 0.2.4: Prototyp.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert.
 
 ## Was drin ist
 
@@ -61,5 +61,4 @@ behält alte Paketversionen nicht: Fehlt eine, `scripts/lock-termux.py` ausführ
 ## Offen
 
 - Verhalten bei ausgeschaltetem Display über Stunden (MIUI, Phantom-Process-Killer ab Android 12)
-- SSH-Zugang über NetBird vom PC (bisher über ADB geprüft: Befehle, Dateien, Terminal über pi-env)
 - Downloads aus der WebView
