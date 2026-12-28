@@ -341,3 +341,29 @@ Nur nach bestandenem Vorversuch und ausdrücklicher Zustimmung. Vorher die Siche
 | Teilen aus anderen Apps, QR-Kopplung | Späterer Plan mit geeigneter Roam-Schnittstelle beziehungsweise Gegenstück am PC. |
 | Automatische neue PC-Anmeldung | Nicht aufnehmen, keine zusätzlichen Rechte vergeben. |
 | Wiederherstellungsoberfläche, helles Design | Eigene Folgeaufgaben. |
+
+## Prüfliste 0.7.0
+
+Geräteprüfung mit signierter APK als Update von 0.6.0. Das Roam-Payload blieb unverändert. Kein Nacht- oder Akkutest.
+
+| Phase | Befund | Noch offen |
+|---|---|---|
+| 1 · Sicherung | Sicherung vor dem Update erstellt, SQLite-Integrität geprüft. Lokales Roam und bestehende Kopplung blieben erhalten. | Rücksicherung auf dem Gerät nicht erprobt. |
+| 2 · Verbindung | WLAN-Verlust und automatische Wiederverbindung beobachtet. Bei absichtlich angehaltenem Gegenprozess erschienen Banner, Grund und Warnung. Zwei Tipps lösten einen Neuversuch aus; der hängende Tunnel wurde ersetzt. Bei gesunder Verbindung war kein Neuversuch angeboten. | Wechsel WLAN ↔ Mobilfunk und manueller Versuch während einer Backoff-Pause nicht auf dem Gerät geprüft. |
+| 3 · Einstellungen | Name blieb beim Drehen erhalten, Passwort nicht. Eingabefehler blieb bis zur Korrektur stehen. Host-Schlüsselvergleich blieb beim Drehen einmalig; Abbruch und abgebrochenes Entkoppeln ließen die Kopplung unverändert. Status und Einstellungen bei großer Schrift und im Querformat geprüft; Akku- und Benachrichtigungslinks öffneten Android-Einstellungen. | Erfolgreiche Neukopplung/Entkopplung mit diesem Build nicht erprobt. |
+| 4 · Seiten und Downloads | Telefon- und PC-Ziel geöffnet; PC-Seite nach Update wiederhergestellt. Fremder Wert für den Schnellzugriff änderte das Ziel nicht. PC-Downloads klein, 120 MiB und mit Umlauten: Name und SHA-256 geprüft. Bildvorschau blieb nutzbar. Doppeltipp startete keinen zweiten Download. Speicherort-Picker abbrechen, erneut öffnen und verwerfen geprüft. Eine Datei über 512 MiB wurde abgewiesen. Abbruch bei laufender Übertragung ließ keinen Cache-Eintrag zurück. | Datei-Download aus dem Telefon-Roam nicht am Gerät bestätigt. Abbruch, Speichergrenze, zu kurzer Strom, HTTP-Fehler, Stillstand und Weiterleitung automatisch geprüft. |
+| 5 · Diagnose und Einrichtung | Vorschau am Gerät gesehen, Ereignisse kategorisiert statt Rohtext. Android-Teilen geöffnet und ohne Versand abgebrochen. Filter für private/manipulierte Zeilen automatisch geprüft. Normaler Start ohne Einrichtungsanzeige. | Echter Exportvergleich und Payload-Wechsel auf dem Gerät noch offen. |
+| 6 · Antwortmeldungen | Quellprüfung unten; kein Plugin installiert, keine Modellanfrage für diesen Test ausgelöst. | Vorversuch und Freigabe ausstehend. |
+
+**Befund zum Download-Hook:** Bei der geprüften WebView-Version erreichte Roams Einmal-Link zuerst
+`shouldInterceptRequest` als headerloser `GET` außerhalb des Hauptframes. Die Bildvorschau sendete dagegen `Accept`.
+Die App greift nur auf der Datei-Downloadroute des aktuell gewählten Roam ein und akzeptiert nur eine `attachment`-Antwort
+(ohne Weiterleitung). Die Probeprotokollierung wurde entfernt. Bei neuer Roam- oder WebView-Version erneut prüfen.
+
+**Befund zu Antwortmeldungen:** Roam 1.12.0 dokumentiert ein serverseitiges `SelectionList.watch(ctx)` und bietet mit
+`SessionSummary.answeredAt` eine Markierung für die jüngste gezählte Antwort, mit `run` den aktuellen Laufzustand.
+Das ist kein Ereignisjournal: Ein Snapshot kann mehrere Antworten zusammenfassen, und nach einem Neustart belegt ein
+alter Fehlerzustand kein neues Ereignis. Ein Vorversuch muss Baseline, getrennte Sitzungen, schnelle Antworten,
+Fehler/Abbruch, Wiedereinstieg sowie die private Übergabe und die Zusatzlast testen. Nur Sitzungsschlüssel, Zustandsklasse
+und Marker wären dafür nötig; kein Antworttext oder Fehlergrund. Bis das geprüft und freigegeben ist, bleiben Meldungen
+zurückgestellt. Kein Polling der WebView und kein Zugriff auf die Roam-Datenbank dafür.

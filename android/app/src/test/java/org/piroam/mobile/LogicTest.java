@@ -186,6 +186,45 @@ public class LogicTest {
         assertThrows(Transfer.Short.class, () -> copy(file, 200_001, Transfer.MOST, room, -1));
     }
 
+    /** Answers one request on loopback with `head` and `body`, then waits `holdMs` before it closes. */
+    private static String serve(String head, byte[] body, int holdMs) throws IOException {
+        java.net.ServerSocket server = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"));
+        Thread thread = new Thread(() -> {
+            try (java.net.ServerSocket one = server; java.net.Socket visitor = one.accept()) {
+                InputStream in = visitor.getInputStream();
+                for (int seen = 0; seen < 4; ) { int c = in.read(); seen = c == '\r' || c == '\n' ? seen + 1 : 0; if (c < 0) return; }
+                visitor.getOutputStream().write((head + "\r\n\r\n").getBytes("ISO-8859-1"));
+                visitor.getOutputStream().write(body);
+                visitor.getOutputStream().flush();
+                Thread.sleep(holdMs);
+            } catch (Exception ignored) { }
+        });
+        thread.setDaemon(true);
+        thread.start();
+        return "http://127.0.0.1:" + server.getLocalPort() + "/x/f";
+    }
+
+    private static Transfer.Fetched fetch(String address, java.io.File into) throws IOException {
+        return Transfer.fetch(address, into, 1_000_000, 700, () -> Transfer.SPARE + 10_000_000, () -> false, System::currentTimeMillis, (read, total) -> { });
+    }
+
+    @Test public void fetches() throws IOException {
+        java.io.File into = java.io.File.createTempFile("transfer", "");
+        byte[] body = new byte[150_000];
+        new java.util.Random(2).nextBytes(body);
+        String ok = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/plain; charset=utf-8\r\n", saved = ok + "Content-Disposition: attachment; filename*=UTF-8''..%2FB%C3%A4ume.txt";
+        Transfer.Fetched got = fetch(serve(saved + "\r\nContent-Length: 150000", body, 0), into);
+        assertEquals("Bäume.txt text/plain 150000", got.name + " " + got.type + " " + got.size);
+        assertArrayEquals(body, java.nio.file.Files.readAllBytes(into.toPath()));
+        assertThrows("a page, not a file", IOException.class, () -> fetch(serve(ok + "Content-Length: 3", new byte[3], 0), into));
+        assertThrows("elsewhere", IOException.class, () -> fetch(serve("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Disposition: attachment\r\nContent-Length: 0", new byte[0], 0), into));
+        assertThrows("spent", IOException.class, () -> fetch(serve("HTTP/1.1 403 Forbidden\r\nContent-Length: 0", new byte[0], 0), into));
+        assertThrows("breaks off", IOException.class, () -> fetch(serve(saved + "\r\nContent-Length: 150001", body, 0), into));
+        assertThrows("stalls", java.net.SocketTimeoutException.class, () -> fetch(serve(saved + "\r\nContent-Length: 150001", body, 3000), into));
+        assertThrows(Transfer.TooLarge.class, () -> fetch(serve(saved + "\r\nContent-Length: 1000001", new byte[0], 0), into));
+        assertTrue(into.delete());
+    }
+
     @Test public void fileNames() {
         assertEquals("Bäume & Straße.pdf", Transfer.fileName("Bäume & Straße.pdf"));
         assertEquals("passwd", Transfer.fileName("../../etc/passwd"));

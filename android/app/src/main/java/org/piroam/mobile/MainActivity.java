@@ -26,7 +26,7 @@ import android.widget.TextView;
 public final class MainActivity extends Activity implements RoamService.Listener {
     /** Where Roam's page keeps its sign-in (SIGN_IN_STORAGE in Pi Roam's src/app.ts). */
     private static final String SIGNED_IN = "localStorage.getItem('pi.sign-in') !== null";
-    private static final int FILES = 1;
+    private static final int FILES = 1, SAVE = 2;
 
     private WebView web;
     private TextView phone, other, dot;
@@ -44,6 +44,10 @@ public final class MainActivity extends Activity implements RoamService.Listener
     private boolean resuming; // the page loading is the one kept: where it fails, home is next, once
     private boolean forget; // the pages before the one loading now were another Roam's
     private ValueCallback<Uri[]> files;
+    private Downloads downloads;
+    private LinearLayout saving; // above the page while a download runs or waits to be saved
+    private TextView savingWords;
+    private Button save, drop;
 
     @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(Settings.inLanguage(base)); }
 
@@ -58,6 +62,7 @@ public final class MainActivity extends Activity implements RoamService.Listener
             android.webkit.WebStorage.getInstance().deleteAllData();
             getPreferences(MODE_PRIVATE).edit().putInt("epoch", epoch).commit();
         }
+        downloads = Downloads.of(this);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -66,6 +71,7 @@ public final class MainActivity extends Activity implements RoamService.Listener
         web.getSettings().setSupportMultipleWindows(true);
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Chrome());
+        web.setDownloadListener((url, agent, disposition, type, length) -> downloads.missed());
 
         words = new TextView(this);
         words.setTextSize(17);
@@ -104,6 +110,8 @@ public final class MainActivity extends Activity implements RoamService.Listener
         banner.setVisibility(View.GONE);
         banner.setOnClickListener(v -> panel.setVisibility(View.VISIBLE));
         whole.addView(banner, new LinearLayout.LayoutParams(-1, -2));
+        // above the page: below it, it would come up under the finger, Cancel where Download was
+        whole.addView(saving());
         whole.addView(both, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(whole);
         take(getIntent());
@@ -181,6 +189,47 @@ public final class MainActivity extends Activity implements RoamService.Listener
         return button;
     }
 
+    private View saving() {
+        saving = new LinearLayout(this);
+        saving.setGravity(Gravity.CENTER_VERTICAL);
+        saving.setBackgroundColor(0xFF26262C);
+        saving.setPadding(dp(14), dp(4), dp(8), dp(4));
+        savingWords = new TextView(this);
+        savingWords.setTextColor(Color.WHITE);
+        savingWords.setMaxLines(4);
+        saving.addView(savingWords, new LinearLayout.LayoutParams(0, -2, 1));
+        save = new Button(this);
+        save.setText(R.string.save);
+        save.setOnClickListener(v -> askWhere());
+        drop = new Button(this);
+        drop.setOnClickListener(v -> downloads.drop());
+        saving.addView(save);
+        saving.addView(drop);
+        saving.setVisibility(View.GONE);
+        return saving;
+    }
+
+    /** Downloads tells how it stands, on the main thread. */
+    private void showDownload(boolean ready) {
+        String said = downloads.words();
+        saving.setVisibility(said == null ? View.GONE : View.VISIBLE);
+        if (said == null) return;
+        savingWords.setText(said);
+        save.setVisibility(downloads.waits() ? View.VISIBLE : View.GONE);
+        drop.setText(downloads.over() ? R.string.close : android.R.string.cancel);
+        if (ready) askWhere();
+    }
+
+    private void askWhere() {
+        if (!downloads.picking()) return;
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(downloads.type()).putExtra(Intent.EXTRA_TITLE, downloads.name()), SAVE);
+        } catch (ActivityNotFoundException e) {
+            downloads.nowhere();
+        }
+    }
+
     /** The panel, the banner and the full-page status say the same. */
     private void tell(RoamService.State state, String detail, boolean trying, Settings settings, boolean page) {
         boolean central = settings.central(), running = state == RoamService.State.RUNNING, setup = state == RoamService.State.INSTALLING;
@@ -219,7 +268,9 @@ public final class MainActivity extends Activity implements RoamService.Listener
     @Override
     protected void onStart() {
         super.onStart();
-        if (!outdated()) RoamService.listen(this);
+        if (outdated()) return;
+        RoamService.listen(this);
+        downloads.listen(this::showDownload);
     }
 
     /** The language or the computer changed: starts over, with a page that remembers nothing. */
@@ -230,7 +281,12 @@ public final class MainActivity extends Activity implements RoamService.Listener
         return true;
     }
 
-    @Override protected void onStop() { RoamService.listen(null); super.onStop(); }
+    @Override
+    protected void onStop() {
+        RoamService.listen(null);
+        downloads.listen(null);
+        super.onStop();
+    }
 
     @Override
     public void changed(RoamService.State state, String detail, boolean trying) {
@@ -356,6 +412,20 @@ public final class MainActivity extends Activity implements RoamService.Listener
     }
 
     private final class Pages extends WebViewClient {
+        /**
+         * A file's Download button follows a link that works once, so it must be seen before the page's own request spends
+         * it. What the browser asks for to save comes here without any header; a preview of the same file names what it accepts.
+         */
+        @Override
+        public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            if (request.isForMainFrame() || !request.getMethod().equals("GET") || !request.getRequestHeaders().isEmpty()
+                    || !isPi(uri) || !String.valueOf(uri.getPath()).startsWith("/x/pi.files/download/")) return null;
+            downloads.take(uri.toString());
+            return new android.webkit.WebResourceResponse("text/plain", "utf-8", 204, "No Content", java.util.Collections.emptyMap(),
+                    new java.io.ByteArrayInputStream(new byte[0]));
+        }
+
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             if (isPi(request.getUrl())) return false;
@@ -432,6 +502,11 @@ public final class MainActivity extends Activity implements RoamService.Listener
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
+        if (request == SAVE) {
+            if (result == RESULT_OK && data != null && data.getData() != null) downloads.save(data.getData());
+            else downloads.pickerClosed();
+            return;
+        }
         if (request != FILES || files == null) return;
         Uri[] chosen = null;
         if (result == RESULT_OK && data != null && data.getClipData() != null) {

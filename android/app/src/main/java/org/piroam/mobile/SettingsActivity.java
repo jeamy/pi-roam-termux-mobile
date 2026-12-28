@@ -118,9 +118,14 @@ public final class SettingsActivity extends Activity {
         heading(R.string.background);
         text(getString(R.string.background_note));
         battery = code();
-        button(R.string.battery_open, () -> openFirst(R.string.battery_way,
-                new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())),
-                new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), details()));
+        button(R.string.battery_open, () -> {
+            boolean exempt = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+            // Android silently closes the request when the app is already exempt.
+            Intent request = exempt ? null : new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName()));
+            openFirst(R.string.battery_way, request,
+                    new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), details());
+        });
         notices = code();
         button(R.string.notices_open, () -> openFirst(R.string.notices_way,
                 new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()), details()));
@@ -413,6 +418,7 @@ public final class SettingsActivity extends Activity {
     /** Opens the first of Android's screens this phone has, else says the way in words. */
     private void openFirst(int way, Intent... screens) {
         for (Intent screen : screens) {
+            if (screen == null) continue;
             try {
                 startActivity(screen);
                 return;

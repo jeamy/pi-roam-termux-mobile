@@ -118,4 +118,18 @@
     <string name="diagnosis_gaps">Beobachtungslücken</string>
     <string name="unknown">nicht bekannt</string>
     <string name="licenses_show">Lizenzen anzeigen</string>
+    <string name="download_running">Lädt herunter: %1$s</string>
+    <string name="download_whole">%1$s (%2$s) ist da. Wohin damit?</string>
+    <string name="download_saving">%1$s wird gespeichert …</string>
+    <string name="download_saved">Gespeichert: %1$s</string>
+    <string name="download_cancelled">Abgebrochen.</string>
+    <string name="download_partial">Am gewählten Ort ist eine unvollständige Datei geblieben. Bitte löschen.</string>
+    <string name="download_large">Die Datei ist größer als %1$d MB, mehr nimmt diese App nicht an.</string>
+    <string name="download_room">Zu wenig Speicher: %1$d MB müssen frei bleiben.</string>
+    <string name="download_stalled">Eine Minute lang kam nichts mehr. In Roam noch einmal auf Herunterladen tippen.</string>
+    <string name="download_failed">Der Download ging nicht. In Roam noch einmal auf Herunterladen tippen.</string>
+    <string name="download_busy">Ein anderer Download ist noch nicht fertig.</string>
+    <string name="download_missed">Dieser Download lässt sich in der App nicht speichern.</string>
+    <string name="download_gone">Die App wurde zwischendurch beendet, die Datei ist weg. In Roam noch einmal auf Herunterladen tippen.</string>
+    <string name="download_nowhere">Dieses Telefon hat keine App, um einen Ort zu wählen.</string>
 </resources>

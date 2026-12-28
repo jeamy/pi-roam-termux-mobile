@@ -27,7 +27,7 @@ phone.
 
 *A session in the phone's Roam. At the top, the app's bar: phone or computer, connection, settings.*
 
-**Status 0.6.0: alpha.** aarch64 only, sideload only (targetSdk 28), debug-signed, tested on Android 12. Successor to `pi-termux-mobile`, without its own sessions, accounts and pages.
+**Status 0.7.0: alpha.** aarch64 only, sideload only (targetSdk 28), tested on Android 12. Successor to `pi-termux-mobile`, without its own sessions, accounts and pages.
 
 ## What's inside
 
@@ -51,6 +51,17 @@ keeps the server running and starts it again when Android has ended it.
 The bar above Roam's page switches between the **phone's** Roam and that of the paired **computer**. The dot shows how it
 stands (green: running, yellow: starting or connecting, red: stopped), and the gear opens the app's settings. Stop it from
 the notification. The two Roams stay separate; nothing is synchronized.
+
+Tap the status dot for the reason and next steps. During an outage, **Try again now** can replace a stuck tunnel. That
+ends any SSH sessions the computer is running on the phone through that tunnel. Long-press the app icon for shortcuts.
+The phone and computer remember their last usable pages separately.
+
+**Saving files:** Roam's Download button fetches the file into a private cache, then Android asks where to save it.
+If you close the picker, you can choose another location or discard the download. One download at a time, up to 512 MiB
+per file, with 200 MiB of space kept free. The app does not need broad storage permissions.
+
+**Background settings and diagnostics:** Settings shows battery and notification status. Preview the diagnostic report
+before sharing it. It excludes raw logs, addresses, keys and conversations.
 
 **Language:** German, English or the phone's (settings, at the bottom). Roam's interface follows while its own language is
 set to "Browser language".
@@ -130,14 +141,16 @@ not keep old package versions: if one is missing, run `scripts/lock-termux.py`. 
 | `ssh/` | Keys and settings for the tunnel and the `sshd` |
 | `backups/` | Roam's data from before the last two updates of the programs |
 
-Logs in `files/log/`: `app.log` (starts, crashes, sleep), `tunnel.log`, `ssh-access.log`. Read them with
-`adb shell run-as org.piroam.mobile cat files/log/app.log`. Uninstalling deletes everything.
+Logs are in `files/log/`: `app.log` (starts, crashes, gaps in observation), `tunnel.log`, and `ssh-access.log`.
+In a debug build use `adb shell run-as org.piroam.mobile cat files/log/app.log`. On a paired computer with reverse access
+enabled, use `ssh <phone-alias> 'cat /data/data/org.piroam.mobile/files/log/app.log'` to inspect release logs manually.
+Raw logs can contain private information; use the diagnostics preview for sharing. Uninstalling deletes the app's data.
 
 ## Open
 
-- Behaviour with the screen off for hours (MIUI, the phantom process killer from Android 12 on)
-- Reconnecting the tunnel after a network change, so far only simulated on the computer
-- Downloads from the interface; restoring a backup is manual
+- Running for hours with the screen off and switching between Wi-Fi and mobile data
+- Restoring a backup is manual
+- Answer notifications are deferred; see the [acceptance checklist (German)](docs/plan-bedienung.de.md#prüfliste-070)
 
 ## License
 

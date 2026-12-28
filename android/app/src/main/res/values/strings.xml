@@ -118,4 +118,18 @@
     <string name="diagnosis_gaps">Gaps in observation</string>
     <string name="unknown">not known</string>
     <string name="licenses_show">Show licenses</string>
+    <string name="download_running">Downloading: %1$s</string>
+    <string name="download_whole">%1$s (%2$s) is here. Where should it go?</string>
+    <string name="download_saving">Saving %1$s …</string>
+    <string name="download_saved">Saved: %1$s</string>
+    <string name="download_cancelled">Cancelled.</string>
+    <string name="download_partial">An incomplete file stayed where you chose. Please delete it.</string>
+    <string name="download_large">The file is larger than %1$d MB, the most this app takes.</string>
+    <string name="download_room">Too little storage: %1$d MB have to stay free.</string>
+    <string name="download_stalled">Nothing came for a minute. Tap Download again in Roam.</string>
+    <string name="download_failed">The download did not work. Tap Download again in Roam.</string>
+    <string name="download_busy">Another download is not done yet.</string>
+    <string name="download_missed">This download cannot be saved in the app.</string>
+    <string name="download_gone">The app was ended meanwhile, and the file is gone. Tap Download again in Roam.</string>
+    <string name="download_nowhere">This phone has no app to choose a place with.</string>
 </resources>

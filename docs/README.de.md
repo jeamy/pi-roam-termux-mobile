@@ -27,7 +27,7 @@ Telefon arbeiten.
 
 *Eine Session im Roam auf dem Telefon. Oben die Leiste der App: Telefon oder PC, Verbindung, Einstellungen.*
 
-**Stand 0.6.0: Alpha.** Nur aarch64, nur Sideload (targetSdk 28), Debug-signiert, getestet mit Android 12. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
+**Stand 0.7.0: Alpha.** Nur aarch64, nur Sideload (targetSdk 28), getestet mit Android 12. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
 
 ## Was drin ist
 
@@ -51,6 +51,17 @@ Foreground-Service hält ihn am Laufen und startet ihn neu, wenn Android ihn bee
 Die Leiste über Roams Seite schaltet zwischen dem Roam auf dem **Telefon** und dem des gekoppelten **PC** um. Der Punkt
 zeigt den Stand (grün: läuft, gelb: startet oder verbindet, rot: steht), das Zahnrad öffnet die Einstellungen der App.
 Beenden geht über die Benachrichtigung. Die beiden Roams bleiben getrennt, nichts wird synchronisiert.
+
+Tippe auf den Statuspunkt, um den Grund und die nächsten Schritte zu sehen. Bei einer Störung kann „Jetzt erneut
+versuchen“ auch einen hängenden Tunnel ersetzen. Das beendet laufende SSH-Sitzungen vom PC zum Telefon. Ein langer
+Druck aufs App-Symbol öffnet die Schnellzugriffe. Beide Roams merken sich ihre letzte nutzbare Seite getrennt.
+
+**Dateien speichern:** Roams Download-Knopf lädt zuerst in den privaten App-Cache. Danach wählst du den Speicherort im
+Android-Dialog. Wenn du den Dialog abbrichst, kannst du einen anderen Ort wählen oder den Download verwerfen. Ein Download
+zur Zeit, bis zu 512 MiB pro Datei und mit 200 MiB Speicherreserve. Allgemeine Speicherberechtigungen sind nicht nötig.
+
+**Hintergrund und Diagnose:** Die Einstellungen zeigen Akku- und Benachrichtigungsstatus. „Diagnose“ zeigt eine Vorschau,
+die du gezielt teilen kannst. Sie enthält keine Rohprotokolle, Adressen, Schlüssel oder Gespräche.
 
 **Sprache:** Deutsch, Englisch oder wie das Telefon (Einstellungen, ganz unten). Roams Oberfläche zieht mit, solange dort
 „Browsersprache“ gewählt ist.
@@ -128,14 +139,17 @@ behält alte Paketversionen nicht: Fehlt eine, `scripts/lock-termux.py` ausführ
 | `ssh/` | Schlüssel und Einstellungen für Tunnel und `sshd` |
 | `backups/` | Roams Daten vor den letzten zwei Updates der Programme |
 
-Protokolle in `files/log/`: `app.log` (Starts, Abbrüche, Schlafphasen), `tunnel.log`, `ssh-access.log`. Lesen mit
-`adb shell run-as org.piroam.mobile cat files/log/app.log`. Deinstallieren löscht alles.
+Protokolle liegen in `files/log/`: `app.log` (Starts, Abbrüche, Beobachtungslücken), `tunnel.log` und `ssh-access.log`.
+Im Debug-Build ist `adb shell run-as org.piroam.mobile cat files/log/app.log` möglich. Beim Release kannst du sie auf dem
+gekoppelten PC mit `ssh <telefon-alias> 'cat /data/data/org.piroam.mobile/files/log/app.log'` manuell lesen, wenn der
+Rückzugriff aktiv ist. Rohprotokolle können private Daten enthalten; zum Teilen lieber die Diagnosevorschau verwenden.
+Deinstallieren löscht die App-Daten.
 
 ## Offen
 
-- Verhalten bei ausgeschaltetem Display über Stunden (MIUI, Phantom-Process-Killer ab Android 12)
-- Wiederverbinden des Tunnels nach einem Netzwechsel, bisher nur am PC nachgestellt
-- Downloads aus der Oberfläche; Wiederherstellen einer Sicherung geht nur von Hand
+- Betrieb über Stunden mit ausgeschaltetem Display und Wechsel zwischen WLAN und Mobilfunk
+- Wiederherstellen einer Sicherung geht nur von Hand
+- Antwortmeldungen sind zurückgestellt; siehe [Prüfliste](plan-bedienung.de.md#prüfliste-070)
 
 ## Lizenz
 

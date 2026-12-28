@@ -37,6 +37,41 @@ final class Transfer {
         return copied;
     }
 
+    static final class Fetched {
+        final String name, type;
+        final long size;
+
+        Fetched(String name, String type, long size) { this.name = name; this.type = type; this.size = size; }
+    }
+
+    interface Told { void read(long bytes, long total); }
+
+    /** Gets a download into `into`, with one request. Only an answer meant to be saved counts, and none from elsewhere. */
+    static Fetched fetch(String address, java.io.File into, long most, int stallMs, LongSupplier room, BooleanSupplier cancelled,
+            LongSupplier clock, Told told) throws IOException {
+        java.net.HttpURLConnection connection = (java.net.HttpURLConnection) new java.net.URL(address).openConnection(java.net.Proxy.NO_PROXY);
+        connection.setInstanceFollowRedirects(false);
+        connection.setUseCaches(false);
+        connection.setConnectTimeout(10_000);
+        connection.setReadTimeout(stallMs);
+        connection.setRequestProperty("Accept-Encoding", "identity"); // else the length is another's
+        try {
+            int code = connection.getResponseCode();
+            String disposition = connection.getHeaderField("Content-Disposition");
+            if (code != 200 || disposition == null || !disposition.trim().toLowerCase(java.util.Locale.ROOT).startsWith("attachment"))
+                throw new IOException("no download, HTTP " + code);
+            long announced = connection.getContentLengthLong();
+            String type = connection.getContentType();
+            long size;
+            try (InputStream in = new Progress(connection.getInputStream(), announced, clock, told::read); OutputStream out = new java.io.FileOutputStream(into)) {
+                size = copy(in, out, announced, most, room, cancelled);
+            }
+            return new Fetched(fileName(nameIn(disposition)), type == null ? "application/octet-stream" : type.split(";")[0].trim(), size);
+        } finally {
+            connection.disconnect();
+        }
+    }
+
     /** A name for a file from a header or an address, never a path, never hidden. */
     static String fileName(String said) {
         String name = said == null ? "" : said.substring(Math.max(said.lastIndexOf('/'), said.lastIndexOf('\\')) + 1)
