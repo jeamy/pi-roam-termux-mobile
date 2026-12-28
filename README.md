@@ -29,6 +29,16 @@ phone.
 
 **Status 0.7.0: alpha.** aarch64 only, sideload only (targetSdk 28), tested on Android 12. Successor to `pi-termux-mobile`, without its own sessions, accounts and pages.
 
+## What changed in 0.7.0
+
+- The connection status explains what went wrong and lets you retry a stalled tunnel without touching a healthy one.
+- Phone and computer resume separately, with launcher shortcuts to jump directly to either.
+- Roam downloads use Android’s save dialog, with progress, cancellation and a 512 MiB limit.
+- Pairing keeps non-secret fields when the screen rotates. Settings now link to Android’s background controls and let you preview a diagnostic report before sharing. Runtime setup shows progress.
+
+The 0.7.0 source was tested as a signed in-place update with the existing Roam data and pairing kept intact. The newest
+published APK is still [0.6.0](https://github.com/jeamy/pi-roam-termux-mobile/releases/tag/v0.6.0). See the [device-test checklist](docs/plan-bedienung.de.md#prüfliste-070) (German) for remaining checks.
+
 ## What's inside
 
 - Node.js 26.15.1, bash, git, ripgrep, npm, OpenSSH and more from Termux (`runtime/termux.lock`, with SHA-256)

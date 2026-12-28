@@ -29,6 +29,16 @@ Telefon arbeiten.
 
 **Stand 0.7.0: Alpha.** Nur aarch64, nur Sideload (targetSdk 28), getestet mit Android 12. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
 
+## Neu in 0.7.0
+
+- Der Verbindungsstatus erklärt Störungen. Ein hängender Tunnel lässt sich neu starten, ohne eine gesunde Verbindung zu unterbrechen.
+- Telefon und PC merken sich ihre letzte Seite getrennt. Schnellzugriffe öffnen direkt das gewünschte Roam.
+- Downloads nutzen Androids Speicherdialog, mit Fortschritt, Abbruch und einer Grenze von 512 MiB.
+- Beim Drehen bleiben die Kopplungsfelder außer dem Passwort erhalten. Die Einstellungen verlinken auf die Android-Hintergrundoptionen und zeigen eine Diagnosevorschau vor dem Teilen. Beim Einrichten der Laufzeit wird der Fortschritt angezeigt.
+
+0.7.0 wurde als signiertes Update am Gerät getestet; Roam-Daten und Kopplung blieben erhalten. Das neueste veröffentlichte
+APK ist weiterhin [0.6.0](https://github.com/jeamy/pi-roam-termux-mobile/releases/tag/v0.6.0). Offene Tests stehen in der [Prüfliste](plan-bedienung.de.md#prüfliste-070).
+
 ## Was drin ist
 
 - Node.js 26.15.1, bash, git, ripgrep, npm, OpenSSH und weitere aus Termux (`runtime/termux.lock`, mit SHA-256)
