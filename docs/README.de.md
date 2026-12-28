@@ -36,8 +36,9 @@ Telefon arbeiten.
 - Downloads nutzen Androids Speicherdialog, mit Fortschritt, Abbruch und einer Grenze von 512 MiB.
 - Beim Drehen bleiben die Kopplungsfelder außer dem Passwort erhalten. Die Einstellungen verlinken auf die Android-Hintergrundoptionen und zeigen eine Diagnosevorschau vor dem Teilen. Beim Einrichten der Laufzeit wird der Fortschritt angezeigt.
 
-0.7.0 wurde als signiertes Update am Gerät getestet; Roam-Daten und Kopplung blieben erhalten. Das neueste veröffentlichte
-APK ist weiterhin [0.6.0](https://github.com/jeamy/pi-roam-termux-mobile/releases/tag/v0.6.0). Offene Tests stehen in der [Prüfliste](plan-bedienung.de.md#prüfliste-070).
+0.7.0 wurde als signiertes Update am Gerät getestet; Roam-Daten und Kopplung blieben erhalten. Das signierte
+[0.7.0-Alpha-APK samt SHA-256-Prüfsumme](https://github.com/jeamy/pi-roam-termux-mobile/releases/tag/v0.7.0) ist verfügbar.
+Offene Tests stehen in der [Prüfliste](plan-bedienung.de.md#prüfliste-070).
 
 ## Was drin ist
 

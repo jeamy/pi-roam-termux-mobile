@@ -36,8 +36,9 @@ phone.
 - Roam downloads use Android’s save dialog, with progress, cancellation and a 512 MiB limit.
 - Pairing keeps non-secret fields when the screen rotates. Settings now link to Android’s background controls and let you preview a diagnostic report before sharing. Runtime setup shows progress.
 
-The 0.7.0 source was tested as a signed in-place update with the existing Roam data and pairing kept intact. The newest
-published APK is still [0.6.0](https://github.com/jeamy/pi-roam-termux-mobile/releases/tag/v0.6.0). See the [device-test checklist](docs/plan-bedienung.de.md#prüfliste-070) (German) for remaining checks.
+The 0.7.0 source was tested as a signed in-place update with the existing Roam data and pairing kept intact. Download
+the signed [0.7.0 alpha APK and SHA-256 checksum](https://github.com/jeamy/pi-roam-termux-mobile/releases/tag/v0.7.0).
+See the [device-test checklist](docs/plan-bedienung.de.md#prüfliste-070) (German) for remaining checks.
 
 ## What's inside
 
