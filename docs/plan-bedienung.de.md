@@ -1,5 +1,7 @@
 # Bedienung und sinnvolle Features für pi-roam-termux-mobile
 
+Dieser Plan wurde von mehreren Agenten gemeinsam im Pi-Roam-Plugin [Plan-Tisch](https://github.com/jeamy/pi-roam-plan-table) erarbeitet.
+
 ```mermaid
 flowchart TD
   subgraph P1["Phase 1: Grundlage"]
