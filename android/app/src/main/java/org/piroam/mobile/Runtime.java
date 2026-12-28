@@ -69,8 +69,15 @@ final class Runtime {
         return hash != null && new File(version(hash), "complete").isFile();
     }
 
+    /** How far a set-up is: unpacking with the bytes read, then what follows it. */
+    interface Setup {
+        void unpacking(long bytes, long total);
+        void finishing();
+        void backingUp();
+    }
+
     /** Unpacks the APK's payload beside the version in use and switches to it once it is whole. */
-    void install() throws IOException, InterruptedException {
+    void install(Setup setup) throws IOException, InterruptedException {
         String hash = payloadHash(), before = read(new File(root, "current"));
         File target = version(hash);
         for (String folder : new String[] {"versions", "home", "tmp", "run"}) privateFolder(new File(root, folder));
@@ -81,7 +88,8 @@ final class Runtime {
             if (root.getUsableSpace() < needed) throw new IOException("needs " + (needed >> 20) + " MB of free storage");
             privateFolder(target);
             try {
-                unpack(target);
+                unpack(target, setup);
+                setup.finishing();
             } catch (IOException | InterruptedException e) {
                 Thread.interrupted(); // the clean-up below waits for a program itself
                 remove(target);
@@ -91,7 +99,7 @@ final class Runtime {
                 if (!new File(target, file).isFile()) throw new IOException("missing after unpacking: " + file);
             write(new File(target, "complete"), hash);
         }
-        if (before != null && !before.equals(hash)) backUp();
+        if (before != null && !before.equals(hash)) { setup.backingUp(); backUp(); }
         write(new File(root, "current"), hash);
         File[] versions = new File(root, "versions").listFiles();
         // the one before stays, for going back by hand
@@ -99,13 +107,13 @@ final class Runtime {
         log("installed " + hash.substring(0, 12));
     }
 
-    private void unpack(File target) throws IOException, InterruptedException {
+    private void unpack(File target, Setup setup) throws IOException, InterruptedException {
         Process tar = new ProcessBuilder("/system/bin/tar", "-xzf", "-", "-C", target.getPath()).redirectErrorStream(true).start();
         StringBuilder said = new StringBuilder();
         Thread reader = new Thread(() -> said.append(drain(tar.getInputStream())), "tar-output");
         reader.start();
         IOException broken = null;
-        try (InputStream in = context.getAssets().open("payload.bin"); OutputStream out = tar.getOutputStream()) {
+        try (InputStream in = new Progress(context.getAssets().open("payload.bin"), payloadSize(), android.os.SystemClock::elapsedRealtime, setup::unpacking); OutputStream out = tar.getOutputStream()) {
             byte[] buffer = new byte[256 * 1024];
             for (int n; (n = in.read(buffer)) >= 0; ) out.write(buffer, 0, n);
         } catch (IOException e) {
@@ -297,6 +305,15 @@ final class Runtime {
 
     String asset(String name) throws IOException {
         try (InputStream in = context.getAssets().open(name)) { return drain(in); }
+    }
+
+    /** The payload's length, which the APK knows as long as it holds it uncompressed; else -1. */
+    private long payloadSize() {
+        try (android.content.res.AssetFileDescriptor payload = context.getAssets().openFd("payload.bin")) {
+            return payload.getLength();
+        } catch (IOException e) {
+            return -1;
+        }
     }
 
     private String payloadHash() throws IOException {

@@ -34,10 +34,14 @@ public final class MainActivity extends Activity implements RoamService.Listener
     private LinearLayout status;
     private TextView words;
     private Button start;
+    private LinearLayout panel; // over the page: how the Roam chosen stands, and what to do
+    private TextView banner, told;
+    private Button again, change;
     private boolean signingIn;
     private String language;
     private String loaded; // the origin shown, or null
     private int epoch;
+    private boolean resuming; // the page loading is the one kept: where it fails, home is next, once
     private boolean forget; // the pages before the one loading now were another Roam's
     private ValueCallback<Uri[]> files;
 
@@ -70,7 +74,7 @@ public final class MainActivity extends Activity implements RoamService.Listener
         words.setPadding(48, 48, 48, 48);
         start = new Button(this);
         start.setText(R.string.start);
-        start.setOnClickListener(v -> RoamService.poke(this));
+        start.setOnClickListener(v -> RoamService.retry(this));
         status = new LinearLayout(this);
         status.setOrientation(LinearLayout.VERTICAL);
         status.setGravity(Gravity.CENTER);
@@ -86,10 +90,20 @@ public final class MainActivity extends Activity implements RoamService.Listener
         FrameLayout both = new FrameLayout(this);
         both.addView(web);
         both.addView(status);
+        both.addView(panel(), new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         LinearLayout whole = new LinearLayout(this);
         whole.setOrientation(LinearLayout.VERTICAL);
         whole.setFitsSystemWindows(true);
         whole.addView(bar());
+        banner = new TextView(this);
+        banner.setTextColor(Color.BLACK);
+        banner.setBackgroundColor(0xFFE0A030);
+        banner.setGravity(Gravity.CENTER);
+        banner.setMinHeight(dp(48));
+        banner.setPadding(dp(14), dp(6), dp(14), dp(6));
+        banner.setVisibility(View.GONE);
+        banner.setOnClickListener(v -> panel.setVisibility(View.VISIBLE));
+        whole.addView(banner, new LinearLayout.LayoutParams(-1, -2));
         whole.addView(both, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(whole);
         take(getIntent());
@@ -107,8 +121,10 @@ public final class MainActivity extends Activity implements RoamService.Listener
         phone.setOnClickListener(v -> show(false));
         other = item(getString(R.string.computer));
         other.setOnClickListener(v -> show(true));
+        phone.setContentDescription(getString(R.string.show_phone));
+        other.setContentDescription(getString(R.string.show_computer));
         dot = item("●");
-        dot.setClickable(false);
+        dot.setOnClickListener(v -> panel.setVisibility(panel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
         TextView gear = item("⚙");
         gear.setTextSize(20);
         gear.setContentDescription(getString(R.string.settings));
@@ -122,16 +138,67 @@ public final class MainActivity extends Activity implements RoamService.Listener
     }
 
     private TextView item(String text) {
-        float unit = getResources().getDisplayMetrics().density;
         TextView view = new TextView(this);
         view.setText(text);
         view.setTextSize(15);
         view.setTextColor(0xFFB8B8C0);
         view.setGravity(Gravity.CENTER);
-        view.setMinWidth((int) (48 * unit));
-        view.setPadding((int) (14 * unit), 0, (int) (14 * unit), 0);
-        view.setLayoutParams(new LinearLayout.LayoutParams(-2, (int) (44 * unit)));
+        view.setMinWidth(dp(48));
+        view.setPadding(dp(14), 0, dp(14), 0);
+        view.setMinHeight(dp(48)); // grows with large letters
+        view.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
         return view;
+    }
+
+    private int dp(int units) { return Math.round(units * getResources().getDisplayMetrics().density); }
+
+    private View panel() {
+        panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(0xFF26262C);
+        panel.setPadding(dp(16), dp(12), dp(16), dp(12));
+        panel.setClickable(true); // not through to the page
+        panel.setVisibility(View.GONE);
+        told = new TextView(this);
+        told.setTextColor(Color.WHITE);
+        told.setTextSize(15);
+        told.setPadding(0, 0, 0, dp(8));
+        told.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        panel.addView(told);
+        again = choice(R.string.again, () -> RoamService.retry(this));
+        change = choice(R.string.to_phone, () -> { panel.setVisibility(View.GONE); show(false); });
+        choice(R.string.settings, () -> { panel.setVisibility(View.GONE); startActivity(new Intent(this, SettingsActivity.class)); });
+        choice(R.string.close, () -> panel.setVisibility(View.GONE));
+        return panel;
+    }
+
+    private Button choice(int label, Runnable press) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setMinHeight(dp(48));
+        button.setOnClickListener(v -> press.run());
+        panel.addView(button, new LinearLayout.LayoutParams(-1, -2));
+        return button;
+    }
+
+    /** The panel, the banner and the full-page status say the same. */
+    private void tell(RoamService.State state, String detail, boolean trying, Settings settings, boolean page) {
+        boolean central = settings.central(), running = state == RoamService.State.RUNNING, setup = state == RoamService.State.INSTALLING;
+        Trouble trouble = running || setup || state == RoamService.State.STOPPED ? Trouble.NONE : Trouble.of(detail);
+        String why = setup ? detail : trouble == Trouble.NONE ? "" : getString(trouble.text);
+        String extra = trouble == Trouble.OTHER ? Trouble.details(detail) : "";
+        String how = getString(text(state, settings));
+        String all = how + (why.isEmpty() ? "" : "\n\n" + why) + (extra.isEmpty() ? "" : "\n\n" + extra);
+        words.setText(all);
+        // trying again ends the way back, too, and with it what the computer runs here
+        boolean mayTry = !running && !setup, cuts = central && mayTry && trouble == Trouble.NO_ANSWER && settings.back();
+        told.setText(getString(central ? R.string.computer_roam : R.string.phone_roam) + "\n" + all
+                + (trying && !running ? "\n\n" + getString(R.string.trying) : "") + (cuts ? "\n\n" + getString(R.string.again_cuts) : ""));
+        again.setVisibility(mayTry ? View.VISIBLE : View.GONE);
+        again.setText(state == RoamService.State.STOPPED ? R.string.start : R.string.again);
+        change.setVisibility(central ? View.VISIBLE : View.GONE);
+        banner.setVisibility(page && !running ? View.VISIBLE : View.GONE);
+        banner.setText(getString(trying ? R.string.cut_trying : R.string.cut));
     }
 
     private void show(boolean central) {
@@ -166,7 +233,7 @@ public final class MainActivity extends Activity implements RoamService.Listener
     @Override protected void onStop() { RoamService.listen(null); super.onStop(); }
 
     @Override
-    public void changed(RoamService.State state, String detail) {
+    public void changed(RoamService.State state, String detail, boolean trying) {
         Settings settings = new Settings(this);
         String origin = settings.origin();
         for (TextView view : new TextView[] {phone, other}) {
@@ -188,16 +255,36 @@ public final class MainActivity extends Activity implements RoamService.Listener
         } else if (running && !origin.equals(loaded)) {
             forget = true;
             loaded = origin;
-            web.loadUrl(origin + "/");
+            resuming = true;
+            web.loadUrl(origin + kept(settings.central(), settings));
         }
         // The computer's page stays while its tunnel comes back and connects again by itself: its port is this app's
         // (Door). This phone's Roam has its port itself, so without it another app could: its page goes at once.
         boolean page = running || origin.equals(loaded) && state == RoamService.State.CONNECTING;
         if (!page && loaded != null) { loaded = null; web.loadUrl("about:blank"); }
         status.setVisibility(page ? View.GONE : View.VISIBLE);
-        start.setVisibility(state == RoamService.State.STOPPED || state == RoamService.State.FAILED ? View.VISIBLE : View.GONE);
-        int text = text(state, settings);
-        words.setText(detail.isEmpty() ? getString(text) : getString(text) + "\n\n" + detail);
+        start.setVisibility(running || state == RoamService.State.INSTALLING || state == RoamService.State.STARTING ? View.GONE : View.VISIBLE);
+        start.setText(trying ? R.string.trying : state == RoamService.State.STOPPED ? R.string.start : R.string.again);
+        tell(state, detail, trying, settings, page);
+    }
+
+    /** The page shown last of a Roam: the computer's only while it is the same computer. */
+    private String kept(boolean central, Settings settings) {
+        android.content.SharedPreferences pages = getPreferences(MODE_PRIVATE);
+        if (central && pages.getInt("page.computer.epoch", -1) != settings.epoch()) return "/";
+        return LastPage.kept(pages.getString(central ? "page.computer" : "page.phone", null), settings.origin(central));
+    }
+
+    private void keep(String url) {
+        Settings settings = new Settings(this);
+        for (boolean central : new boolean[] {false, true}) {
+            String page = central && !settings.paired() ? null : LastPage.of(url, settings.origin(central));
+            if (page == null) continue;
+            android.content.SharedPreferences.Editor pages = getPreferences(MODE_PRIVATE).edit();
+            pages.putString(central ? "page.computer" : "page.phone", page);
+            if (central) pages.putInt("page.computer.epoch", epoch);
+            pages.apply();
+        }
     }
 
     private static int text(RoamService.State state, Settings settings) {
@@ -240,7 +327,13 @@ public final class MainActivity extends Activity implements RoamService.Listener
         if (!outdated()) take(intent); // else onCreate takes it
     }
 
+    /** What the app's shortcuts open: one of two words, nothing else counts. */
+    private static final String SHOW = "show";
+
     private void take(Intent intent) {
+        String which = intent.getStringExtra(SHOW);
+        intent.removeExtra(SHOW);
+        if ("phone".equals(which) || "computer".equals(which)) show("computer".equals(which));
         String link = intent.getStringExtra(LINK);
         if (link == null || !isPi(Uri.parse(link))) return;
         pending = link;
@@ -271,7 +364,11 @@ public final class MainActivity extends Activity implements RoamService.Listener
         }
 
         @Override
+        public void doUpdateVisitedHistory(WebView view, String url, boolean again) { keep(url); }
+
+        @Override
         public void onPageFinished(WebView view, String url) {
+            if (isPi(Uri.parse(url))) resuming = false;
             if (forget && isPi(Uri.parse(url))) { view.clearHistory(); forget = false; }
             Uri uri = Uri.parse(url);
             if (!isPi(uri) || String.valueOf(uri.getPath()).startsWith("/_pi-roam/")) return;
@@ -281,6 +378,11 @@ public final class MainActivity extends Activity implements RoamService.Listener
         @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
             if (!request.isForMainFrame() || !isPi(request.getUrl())) return;
+            if (resuming) {
+                resuming = false;
+                boolean central = new Settings(MainActivity.this).central();
+                getPreferences(MODE_PRIVATE).edit().remove(central ? "page.computer" : "page.phone").apply();
+            }
             // not again by itself: the service first finds out whether what listens there is Roam's
             loaded = null;
             RoamService.poke(MainActivity.this);
@@ -344,6 +446,7 @@ public final class MainActivity extends Activity implements RoamService.Listener
 
     @Override
     public void onBackPressed() {
+        if (panel.getVisibility() == View.VISIBLE) { panel.setVisibility(View.GONE); return; }
         if (status.getVisibility() == View.GONE && web.canGoBack()) web.goBack(); else moveTaskToBack(true);
     }
 

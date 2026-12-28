@@ -21,7 +21,8 @@ import android.os.SystemClock;
 public final class RoamService extends Service {
     enum State { INSTALLING, STARTING, CONNECTING, RUNNING, STOPPED, FAILED }
 
-    interface Listener { void changed(State state, String detail); }
+    /** `detail`: how far a set-up is, else why it does not run, in the programs' words (Trouble tells them). */
+    interface Listener { void changed(State state, String detail, boolean trying); }
 
     static final String STOP = "org.piroam.mobile.STOP";
     private static final String CHANNEL = "roam";
@@ -31,11 +32,12 @@ public final class RoamService extends Service {
     // read and written on the main thread only
     private static State state = State.STOPPED;
     private static String detail = "";
+    private static boolean trying;
     private static Listener listener;
 
     /** Set when the settings changed or a person asks to try again: look now. */
     private static final Object POKE = new Object();
-    private static boolean poked;
+    private static boolean poked, retry;
     private static volatile String accessAddress, trouble;
     private static volatile boolean tunnelUp;
 
@@ -49,10 +51,14 @@ public final class RoamService extends Service {
 
     static void listen(Listener next) {
         listener = next;
-        if (next != null) next.changed(state, detail);
+        if (next != null) next.changed(state, detail, trying);
     }
 
     static State state() { return state; }
+
+    static String detail() { return detail; }
+
+    static boolean trying() { return trying; }
 
     static boolean tunnelUp() { return tunnelUp; }
 
@@ -67,7 +73,8 @@ public final class RoamService extends Service {
         new Settings(context).store.edit().putBoolean("central", central).apply();
         state = central ? State.CONNECTING : State.STARTING; // until the next look
         detail = "";
-        if (listener != null) listener.changed(state, detail);
+        trying = true;
+        if (listener != null) listener.changed(state, detail, trying);
         poke(context);
     }
 
@@ -77,6 +84,14 @@ public final class RoamService extends Service {
         if (service == null) return;
         service.words = Settings.inLanguage(service.getApplicationContext());
         service.getSystemService(NotificationManager.class).notify(1, service.notification(service.text(state)));
+    }
+
+    /** A person asks to try again now: not what a poke for a changed setting does, which leaves pauses as they are. */
+    static void retry(Context context) {
+        synchronized (POKE) { retry = true; }
+        trying = true;
+        if (listener != null) listener.changed(state, detail, trying);
+        poke(context);
     }
 
     static void poke(Context context) {
@@ -139,7 +154,7 @@ public final class RoamService extends Service {
             if (!runtime.installed()) {
                 say(State.INSTALLING, "");
                 try {
-                    runtime.install();
+                    runtime.install(new Told());
                     trouble = null;
                 } catch (java.io.IOException e) {
                     runtime.log("update failed: " + e.getMessage());
@@ -156,6 +171,9 @@ public final class RoamService extends Service {
             long last = SystemClock.elapsedRealtime();
             while (true) {
                 Settings settings = new Settings(this);
+                boolean asked;
+                synchronized (POKE) { asked = retry; retry = false; }
+                if (asked && settings.paired()) ssh.retry(ssh.tunnelReady() && Runtime.answers(settings.port()));
                 ssh.tend(settings);
                 accessAddress = ssh.accessible() && settings.access() ? ssh.vpnAddress() : null;
                 tunnelUp = ssh.tunnelReady();
@@ -187,14 +205,14 @@ public final class RoamService extends Service {
                     // green only for a Roam that answers, asked through a port known to be the tunnel's
                     boolean answers = tunnelUp && Runtime.answers(settings.port());
                     connected = answers;
-                    say(answers ? State.RUNNING : State.CONNECTING, answers ? "" : tunnelUp ? words.getString(R.string.no_answer) : ssh.tunnelTrouble());
+                    say(answers ? State.RUNNING : State.CONNECTING, answers ? "" : tunnelUp ? Trouble.SILENT : ssh.tunnelTrouble(), !answers && ssh.tunnelTrying());
                 } else if (failure != null) say(State.FAILED, failure);
                 else say(missed < 2 ? State.RUNNING : State.STARTING, "");
 
                 if (connected || !settings.paired()) soon = 20;
                 if (look(settings.paired() && !connected && soon-- > 0 ? 3000 : CHECK_MS)) { again = 0; soon = 20; }
                 now = SystemClock.elapsedRealtime();
-                if (now - last > 4 * CHECK_MS + 180_000) runtime.log("no look for " + (now - last) / 1000 + " s: the phone slept");
+                if (now - last > 4 * CHECK_MS + 180_000) runtime.log("no look for " + (now - last) / 1000 + " s");
                 last = now;
             }
         } catch (InterruptedException e) {
@@ -245,13 +263,24 @@ public final class RoamService extends Service {
 
     private void release() { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); }
 
-    private void say(State next, String words) {
+    /** Tells how far a set-up is, in the language chosen. */
+    private final class Told implements Runtime.Setup {
+        @Override public void unpacking(long bytes, long total) { say(State.INSTALLING, words.getString(R.string.setup_unpacking, Progress.words(bytes, total))); }
+        @Override public void finishing() { say(State.INSTALLING, words.getString(R.string.setup_finishing)); }
+        @Override public void backingUp() { say(State.INSTALLING, words.getString(R.string.setup_backup)); }
+    }
+
+    private void say(State next, String words) { say(next, words, next == State.STARTING); }
+
+    private void say(State next, String words, boolean tries) {
         MAIN.post(() -> {
-            if (state == next && detail.equals(words)) return;
+            if (state == next && detail.equals(words) && trying == tries) return;
+            boolean other = state != next;
             state = next;
             detail = words;
-            if (next != State.STOPPED) getSystemService(NotificationManager.class).notify(1, notification(text(next)));
-            if (listener != null) listener.changed(next, words);
+            trying = tries;
+            if (other && next != State.STOPPED) getSystemService(NotificationManager.class).notify(1, notification(text(next)));
+            if (listener != null) listener.changed(next, words, tries);
         });
     }
 

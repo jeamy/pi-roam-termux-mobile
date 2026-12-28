@@ -1,4 +1,14 @@
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="phone" android:shortcutShortLabel="@string/phone" android:shortcutLongLabel="@string/show_phone" android:icon="@drawable/ic_foreground">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="org.piroam.mobile" android:targetClass="org.piroam.mobile.MainActivity">
+            <extra android:name="show" android:value="phone" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="computer" android:shortcutShortLabel="@string/computer" android:shortcutLongLabel="@string/show_computer" android:icon="@drawable/ic_foreground">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="org.piroam.mobile" android:targetClass="org.piroam.mobile.MainActivity">
+            <extra android:name="show" android:value="computer" />
+        </intent>
+    </shortcut>
     <shortcut android:shortcutId="settings" android:shortcutShortLabel="@string/settings" android:icon="@drawable/ic_foreground">
         <intent android:action="android.intent.action.VIEW" android:targetPackage="org.piroam.mobile" android:targetClass="org.piroam.mobile.SettingsActivity" />
     </shortcut>

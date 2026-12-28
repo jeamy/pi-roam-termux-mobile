@@ -77,6 +77,11 @@ final class Ssh {
             runtime.log(name + " started");
         }
 
+        long age() { return SystemClock.elapsedRealtime() - since; }
+
+        /** Ends it and has the next look start it, whatever pause it waited out. */
+        void renew() { stop(); pause = 5000; }
+
         String lastLine() {
             String said = Runtime.tail(log());
             String line = said.substring(said.lastIndexOf('\n') + 1);
@@ -201,6 +206,17 @@ final class Ssh {
 
     /** The tunnel is up, and so is the door to it. */
     boolean tunnelReady() { return door != null && tunnel.ready(); }
+
+    /** A person asked to try again. `answers`: the computer's Roam does, through the tunnel. */
+    void retry(boolean answers) {
+        Retry what = Retry.of(tunnel.alive(), tunnel.ready(), answers, tunnel.age());
+        if (what == Retry.LEAVE) return;
+        runtime.log("tunnel tried again");
+        tunnel.renew();
+    }
+
+    /** ssh is on its way to the computer. */
+    boolean tunnelTrying() { return tunnel.alive() && !tunnel.ready() && tunnel.age() < Retry.COMING_UP_MS; }
 
     String tunnelTrouble() { return blocked != null ? blocked : tunnel.lastLine(); }
 

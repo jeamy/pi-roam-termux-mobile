@@ -81,7 +81,9 @@ final class Settings {
     /** A host name for an ssh config, and safe in a shell command and as a file's name. */
     static boolean isName(String name) { return name.matches("[a-z0-9][a-z0-9-]{0,30}") && !name.equals("tunnel") && !name.equals("tmp"); }
 
-    String origin() { return "http://127.0.0.1:" + (central() ? port() : Runtime.PORT); }
+    String origin() { return origin(central()); }
+
+    String origin(boolean central) { return "http://127.0.0.1:" + (central ? port() : Runtime.PORT); }
 
     static final class Target {
         final String user, host;

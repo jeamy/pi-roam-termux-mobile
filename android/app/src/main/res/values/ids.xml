@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the settings' fields keep what was typed when the screen is made anew: Android finds them by these -->
+<resources>
+    <item type="id" name="field_target" />
+    <item type="id" name="field_name" />
+    <item type="id" name="field_password" />
+    <item type="id" name="field_link" />
+    <item type="id" name="field_keys" />
+</resources>
