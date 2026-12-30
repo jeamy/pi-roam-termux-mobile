@@ -15,7 +15,7 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 
 /**
- * Keeps what the settings ask for running: this phone's Roam, the SSH access to it and the tunnel to another Roam.
+ * Keeps what the settings ask for running: this phone's Roam, the SSH access to it and the tunnels to the paired computers.
  * Roam's own supervisor restarts a server that crashed; this service starts both again when Android killed them.
  */
 public final class RoamService extends Service {
@@ -37,11 +37,21 @@ public final class RoamService extends Service {
 
     /** Set when the settings changed or a person asks to try again: look now. */
     private static final Object POKE = new Object();
-    private static boolean poked, retry;
+    private static boolean poked;
+    private static final java.util.Set<Integer> retry = new java.util.HashSet<>(); // whose tunnels to try again
     private static volatile String accessAddress, trouble;
-    private static volatile boolean tunnelUp;
+    private static volatile java.util.Map<Integer, Way> ways = java.util.Collections.emptyMap();
+
+    /** How the tunnel to one computer stands. */
+    static final class Way {
+        final boolean up, trying;
+        final String trouble;
+
+        Way(boolean up, boolean trying, String trouble) { this.up = up; this.trying = trying; this.trouble = trouble; }
+    }
 
     private static RoamService running; // main thread only
+    private int told; // the Roam the notification names; main thread only
     private Context words; // in the language chosen
 
     private Runtime runtime;
@@ -60,7 +70,10 @@ public final class RoamService extends Service {
 
     static boolean trying() { return trying; }
 
-    static boolean tunnelUp() { return tunnelUp; }
+    static Way way(int id) {
+        Way way = ways.get(id);
+        return way == null ? new Way(false, false, "") : way;
+    }
 
     /** Why an update of the programs did not go in, or null: the version before runs on. */
     static String trouble() { return trouble; }
@@ -68,10 +81,10 @@ public final class RoamService extends Service {
     /** Where the SSH access listens in the VPN now, or null. */
     static String accessAddress() { return accessAddress; }
 
-    /** Shows this phone's Roam or the paired machine's. On the main thread. */
-    static void show(Context context, boolean central) {
-        new Settings(context).store.edit().putBoolean("central", central).apply();
-        state = central ? State.CONNECTING : State.STARTING; // until the next look
+    /** Shows the Roam of the computer with this id, or this phone's for 0. On the main thread. */
+    static void show(Context context, int id) {
+        new Settings(context).store.edit().putInt("shown", id).apply();
+        state = id != 0 ? State.CONNECTING : State.STARTING; // until the next look
         detail = "";
         trying = true;
         if (listener != null) listener.changed(state, detail, trying);
@@ -83,13 +96,19 @@ public final class RoamService extends Service {
         RoamService service = running;
         if (service == null) return;
         service.words = Settings.inLanguage(service.getApplicationContext());
-        service.getSystemService(NotificationManager.class).notify(1, service.notification(service.text(state)));
+        service.getSystemService(NotificationManager.class).notify(1, service.notification(state));
     }
 
     /** A person asks to try again now: not what a poke for a changed setting does, which leaves pauses as they are. */
     static void retry(Context context) {
-        synchronized (POKE) { retry = true; }
+        Settings.Machine shown = new Settings(context).shown();
         trying = true;
+        retry(context, shown == null ? 0 : shown.id);
+    }
+
+    /** The same for the computer with this id, shown or not. */
+    static void retry(Context context, int id) {
+        synchronized (POKE) { retry.add(id); }
         if (listener != null) listener.changed(state, detail, trying);
         poke(context);
     }
@@ -115,7 +134,7 @@ public final class RoamService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        startForeground(1, notification(text(state == State.STOPPED ? State.STARTING : state)));
+        startForeground(1, notification(state == State.STOPPED ? State.STARTING : state));
         wanted = intent == null || !STOP.equals(intent.getAction());
         if (!wanted) {
             // the keeper ends what it runs, itself: one that starts or installs is not left behind
@@ -168,17 +187,28 @@ public final class RoamService extends Service {
             int missed = 2;
             boolean first = true;
             int soon = 20; // quick looks left while a connection comes up: a computer that is off is not worth the battery
+            int upBefore = 0;
             long last = SystemClock.elapsedRealtime();
             while (true) {
                 Settings settings = new Settings(this);
-                boolean asked;
-                synchronized (POKE) { asked = retry; retry = false; }
-                if (asked && settings.paired()) ssh.retry(ssh.tunnelReady() && Runtime.answers(settings.port()));
+                java.util.List<Settings.Machine> machines = settings.machines();
+                Settings.Machine shown = settings.shown();
+                java.util.Set<Integer> asked;
+                synchronized (POKE) { asked = new java.util.HashSet<>(retry); retry.clear(); }
+                for (Settings.Machine machine : machines)
+                    if (asked.contains(machine.id)) ssh.retry(machine.id, ssh.tunnelReady(machine.id) && Runtime.answers(machine.here));
                 ssh.tend(settings);
                 accessAddress = ssh.accessible() && settings.access() ? ssh.vpnAddress() : null;
-                tunnelUp = ssh.tunnelReady();
+                int ups = 0;
+                java.util.Map<Integer, Way> now = new java.util.HashMap<>();
+                for (Settings.Machine machine : machines) {
+                    boolean ready = ssh.tunnelReady(machine.id);
+                    if (ready) ups++;
+                    now.put(machine.id, new Way(ready, ssh.tunnelTrying(machine.id), ready ? "" : ssh.tunnelTrouble(machine.id)));
+                }
+                ways = now;
                 boolean up = runtime.serving();
-                long now = SystemClock.elapsedRealtime();
+                long time = SystemClock.elapsedRealtime();
                 if (!settings.local()) {
                     if (up) { runtime.roam(40, "stop"); runtime.log("the server stopped: turned off"); }
                     missed = 2;
@@ -187,8 +217,8 @@ public final class RoamService extends Service {
                     missed = 0;
                     failure = null;
                     pause = 60_000;
-                } else if (failure != null ? now >= again : ++missed >= 2) { // missed once: a restart asked for on Roam's Plugins page
-                    if (!settings.central()) say(State.STARTING, "");
+                } else if (failure != null ? time >= again : ++missed >= 2) { // missed once: a restart asked for on Roam's Plugins page
+                    if (shown == null) say(State.STARTING, "");
                     try {
                         begin();
                         missed = 0;
@@ -200,20 +230,23 @@ public final class RoamService extends Service {
                     }
                 }
                 first = false;
-                boolean connected = tunnelUp;
-                if (settings.central()) {
+                boolean connected = ups == machines.size();
+                if (shown != null) {
                     // green only for a Roam that answers, asked through a port known to be the tunnel's
-                    boolean answers = tunnelUp && Runtime.answers(settings.port());
-                    connected = answers;
-                    say(answers ? State.RUNNING : State.CONNECTING, answers ? "" : tunnelUp ? Trouble.SILENT : ssh.tunnelTrouble(), !answers && ssh.tunnelTrying());
+                    boolean ready = way(shown.id).up, answers = ready && Runtime.answers(shown.here), tries = ssh.tunnelTrying(shown.id);
+                    connected &= answers;
+                    String why = answers ? "" : ready ? Trouble.SILENT : ssh.tunnelTrouble(shown.id);
+                    if (isShown(shown.id)) say(answers ? State.RUNNING : State.CONNECTING, why, !answers && tries);
                 } else if (failure != null) say(State.FAILED, failure);
                 else say(missed < 2 ? State.RUNNING : State.STARTING, "");
 
-                if (connected || !settings.paired()) soon = 20;
-                if (look(settings.paired() && !connected && soon-- > 0 ? 3000 : CHECK_MS)) { again = 0; soon = 20; }
-                now = SystemClock.elapsedRealtime();
-                if (now - last > 4 * CHECK_MS + 180_000) runtime.log("no look for " + (now - last) / 1000 + " s");
-                last = now;
+                // another one that came or went counts, too: a computer that stays off must not slow the others down
+                if (connected || ups != upBefore) soon = 20;
+                upBefore = ups;
+                if (look(!connected && soon-- > 0 ? 3000 : CHECK_MS)) { again = 0; soon = 20; }
+                time = SystemClock.elapsedRealtime();
+                if (time - last > 4 * CHECK_MS + 180_000) runtime.log("no look for " + (time - last) / 1000 + " s");
+                last = time;
             }
         } catch (InterruptedException e) {
             ssh.stop();
@@ -230,9 +263,15 @@ public final class RoamService extends Service {
         } finally {
             ssh.stop();
             accessAddress = null;
-            tunnelUp = false;
+            ways = java.util.Collections.emptyMap();
             MAIN.post(this::ended);
         }
+    }
+
+    /** The person may have switched to another while this one was asked. */
+    private boolean isShown(int id) {
+        Settings.Machine shown = new Settings(this).shown();
+        return shown != null && shown.id == id;
     }
 
     /** Waits for the next look; true when somebody asked for it. */
@@ -275,29 +314,39 @@ public final class RoamService extends Service {
     private void say(State next, String words, boolean tries) {
         MAIN.post(() -> {
             if (state == next && detail.equals(words) && trying == tries) return;
-            boolean other = state != next;
+            // the notification names the Roam that shows
+            Settings.Machine shown = new Settings(this).shown();
+            int id = shown == null ? 0 : shown.id;
+            boolean other = state != next || id != told;
+            told = id;
             state = next;
             detail = words;
             trying = tries;
-            if (other && next != State.STOPPED) getSystemService(NotificationManager.class).notify(1, notification(text(next)));
+            if (other && next != State.STOPPED) getSystemService(NotificationManager.class).notify(1, notification(next));
             if (listener != null) listener.changed(next, words, tries);
         });
     }
 
-    private int text(State of) {
-        return of == State.RUNNING ? runningText() : of == State.FAILED ? R.string.failed
-                : of == State.STOPPED ? R.string.stopped : of == State.CONNECTING ? R.string.connecting : R.string.starting;
+    /** How the Roam that shows stands, in words. */
+    static String words(Context context, State of) {
+        Settings.Machine shown = new Settings(context).shown();
+        switch (of) {
+            case INSTALLING: return context.getString(R.string.installing);
+            case STARTING: return context.getString(R.string.starting);
+            case CONNECTING: return shown == null ? context.getString(R.string.starting) : context.getString(R.string.connecting, shown.title);
+            case STOPPED: return context.getString(R.string.stopped);
+            case FAILED: return context.getString(R.string.failed);
+            default: return shown == null ? context.getString(R.string.running) : context.getString(R.string.connected, shown.title);
+        }
     }
 
-    private int runningText() { return new Settings(this).central() ? R.string.connected : R.string.running; }
-
-    private Notification notification(int text) {
+    private Notification notification(State of) {
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL, "Pi Roam", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, RoamService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent settings = PendingIntent.getActivity(this, 2, new Intent(this, SettingsActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, CHANNEL).setContentTitle("Pi Roam").setContentText(words.getString(text))
+        return new Notification.Builder(this, CHANNEL).setContentTitle("Pi Roam").setContentText(of == State.INSTALLING ? words.getString(R.string.starting) : words(words, of))
                 .setSmallIcon(R.drawable.ic_notification).setContentIntent(open).setOngoing(true)
                 .addAction(new Notification.Action.Builder(null, words.getString(R.string.settings), settings).build())
                 .addAction(new Notification.Action.Builder(null, words.getString(R.string.stop), stop).build()).build();

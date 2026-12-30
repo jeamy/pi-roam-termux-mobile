@@ -8,8 +8,8 @@
     <string name="stop">Stop</string>
     <string name="start">Start</string>
     <string name="settings">Settings</string>
-    <string name="connecting">Connecting to the other Roam …</string>
-    <string name="connected">Connected to the other Roam</string>
+    <string name="connecting">Connecting to %1$s …</string>
+    <string name="connected">Connected to %1$s</string>
     <string name="keep_local">Keep this phone\'s Roam running too</string>
     <string name="target">user@address of the computer</string>
     <string name="compare">Is this the host key of %1$s?\n\n%2$s\n\nCompare it there with:\nssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</string>
@@ -31,7 +31,7 @@
     <string name="no_keys">Enter a public key first</string>
     <string name="phone">Phone</string>
     <string name="computer">Computer</string>
-    <string name="pair_title">Paired computer</string>
+    <string name="pair_title">Paired computers</string>
     <string name="pair_note">Shows the computer\'s Roam here and lets it work on this phone, both over one SSH connection the phone opens. Pairing signs in there once with your password, which is not kept, adds a key each way (in its ~/.ssh) and signs this app in to its Roam. That computer then has full access to this app: files, sessions and stored sign-ins of this phone\'s Roam.</string>
     <string name="password">Your password there</string>
     <string name="no_password">Enter your password on that computer</string>
@@ -48,7 +48,7 @@
     <string name="language">Language</string>
     <string name="language_phone">The phone\'s</string>
     <string name="language_note">Roam\'s page follows it while its own language is set to the browser\'s (Your settings → Preferences → Language and region).</string>
-    <string name="keys_back">These keys work through the paired computer, too</string>
+    <string name="keys_back">These keys work through the paired computers, too</string>
     <string name="update_failed">The update of the programs did not go in, the version before runs on: %1$s</string>
     <string name="licenses">Licenses</string>
     <string name="trouble_timeout">No answer from the computer in time. Is it on, and in reach of this network or the VPN?</string>
@@ -75,9 +75,9 @@
     <string name="event_tunnel_ended">connection to the computer ended</string>
     <string name="event_gap">not observed, cause not known</string>
     <string name="show_phone">Show this phone\'s Roam</string>
-    <string name="show_computer">Show the computer\'s Roam</string>
+    <string name="show_computer">Show the Roam on %1$s</string>
     <string name="phone_roam">Roam on this phone</string>
-    <string name="computer_roam">Roam on the computer</string>
+    <string name="computer_roam">Roam on %1$s</string>
     <string name="again">Try again now</string>
     <string name="to_phone">Switch to the phone</string>
     <string name="close">Close</string>
@@ -90,10 +90,9 @@
     <string name="setup_backup">Backing up Roam\'s data …</string>
     <string name="paired_none">No computer is paired.</string>
     <string name="pair_new">Pair a computer</string>
-    <string name="pair_anew">Pair again or rename</string>
+    <string name="pair_anew">Pair again</string>
     <string name="sign_in_missing">Sign-in missing?</string>
     <string name="link_note">Where the computer\'s Roam shows \"Signed out\" here: run pi-roam there and paste the link it prints.</string>
-    <string name="unpair_ask">This phone ends the connection and forgets the computer and its Roam\'s sign-in.\n\nNothing changes on the computer. To take its access rights back there, too:\n• delete the line ending in pi-roam-phone in ~/.ssh/authorized_keys\n• delete the files named %1$s in ~/.ssh/pi-roam-phones\n• end this phone\'s sign-in in its Roam (Your settings → Sign-ins)</string>
     <string name="pair_unclear">The last pairing was interrupted, and its outcome is not known. Pair again: that replaces whatever it left.</string>
     <string name="background">Running in the background</string>
     <string name="background_note">Android ends apps it saves battery on. Both of these help Roam to go on running.</string>
@@ -111,8 +110,6 @@
     <string name="diagnosis_show">Show</string>
     <string name="diagnosis_share">Share what is shown</string>
     <string name="diagnosis_storage">Free storage: %1$d MB</string>
-    <string name="diagnosis_paired_up">A computer is paired, connected</string>
-    <string name="diagnosis_paired_down">A computer is paired, not connected</string>
     <string name="diagnosis_starts">Starts and stops</string>
     <string name="diagnosis_tunnel">Connection to the computer</string>
     <string name="diagnosis_gaps">Gaps in observation</string>
@@ -132,4 +129,14 @@
     <string name="download_missed">This download cannot be saved in the app.</string>
     <string name="download_gone">The app was ended meanwhile, and the file is gone. Tap Download again in Roam.</string>
     <string name="download_nowhere">This phone has no app to choose a place with.</string>
+    <string name="unpair_ask">This phone ends the connection and forgets the computer and its Roam\'s sign-in. Other paired computers stay.\n\nNothing changes on the computer. To take its access rights back there, too:\n• delete the line ending in pi-roam-phone in ~/.ssh/authorized_keys\n• delete the files named %1$s in ~/.ssh/pi-roam-phones\n• end this phone\'s sign-in in its Roam (Your settings → Sign-ins)</string>
+    <string name="unpair_title">End the pairing with %1$s</string>
+    <string name="tab_name">Name of the tab, such as S1</string>
+    <string name="bad_title">Give the tab a name of at most 24 characters</string>
+    <string name="title_taken">Another computer has this name already</string>
+    <string name="rename_tab">Rename the tab</string>
+    <string name="pair_more">Pair one more computer</string>
+    <string name="pair_again">Pair %1$s again</string>
+    <string name="diagnosis_computer">Roam on a computer</string>
+    <string name="diagnosis_paired">Paired computers: %1$d, connected: %2$d</string>
 </resources>

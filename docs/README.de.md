@@ -19,15 +19,27 @@
 
 [English](../README.md) · Deutsch
 
-[Pi Roam](https://www.npmjs.com/package/@earendil-works/pi-roam) als Android-App: Der Server läuft auf dem Telefon, die
-App zeigt Roams eigene Oberfläche. Mit einem Tipp wechselt sie zum Roam auf dem PC, und der PC kann umgekehrt auf dem
-Telefon arbeiten.
+[Pi Roam](https://www.npmjs.com/package/@earendil-works/pi-roam) als Android-App: Auf dem Telefon läuft ein vollständiger
+Roam-Server, und die App zeigt Roams eigene Oberfläche. Daneben verbindet sie sich mit dem Roam auf **beliebig vielen
+gekoppelten PCs**: Jeder ist ein Tab, zu Hause im WLAN oder unterwegs über ein VPN wie Tailscale oder NetBird. Die PCs können
+umgekehrt auf dem Telefon arbeiten.
 
-<img src="screens/session.png" width="300" alt="Eine Session im Roam auf dem Telefon: Der Agent antwortet, dass er auf einem Android-Gerät läuft. Darüber die Leiste der App mit Phone, Computer, Verbindungspunkt und Zahnrad.">
+<img src="screens/computers.png" width="300" alt="Die Leiste der App mit den Tabs Telefon, mux, lux und einem Plus, grünem Punkt und Zahnrad. Darunter das Roam des PCs lux mit der Projektliste, deren Namen abgedeckt sind.">
 
-*Eine Session im Roam auf dem Telefon. Oben die Leiste der App: Telefon oder PC, Verbindung, Einstellungen.*
+*Zwei gekoppelte PCs, „mux“ und „lux“, neben dem Roam auf dem Telefon. Die Projektnamen sind abgedeckt.*
 
-**Stand 0.7.0: Alpha.** Nur aarch64, nur Sideload (targetSdk 28), getestet mit Android 12. Nachfolger von `pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
+**Version 0.8.0: Alpha.** Neu sind mehrere PCs. Hier gibt es das signierte
+[0.8.0-Alpha-APK samt SHA-256-Prüfsumme](https://github.com/jeamy/pi-roam-termux-mobile/releases/tag/v0.8.0). Nur aarch64, nur Sideload (targetSdk 28), getestet mit Android 12. Nachfolger von
+`pi-termux-mobile`, ohne dessen eigene Sitzungen, Konten und Seiten.
+
+## Neu in 0.8.0
+
+- Mehrere PCs koppeln. Jeder ist ein Tab neben **Telefon**, mit einem Namen, den du beim Koppeln vergibst (S1, S2 …).
+- Alle bleiben gleichzeitig verbunden; Anmeldung, Zustand, neuer Versuch und Entkoppeln gibt es je PC in den Einstellungen.
+- Ein schon gekoppelter PC bleibt gekoppelt und angemeldet, als Tab „PC“; umbenennen geht in den Einstellungen.
+
+Am Gerät getestet: Update von 0.7.0 mit erhaltener Kopplung, ein zweiter PC, beide gleichzeitig verbunden, und der Rückweg
+zum Telefon.
 
 ## Neu in 0.7.0
 
@@ -36,8 +48,7 @@ Telefon arbeiten.
 - Downloads nutzen Androids Speicherdialog, mit Fortschritt, Abbruch und einer Grenze von 512 MiB.
 - Beim Drehen bleiben die Kopplungsfelder außer dem Passwort erhalten. Die Einstellungen verlinken auf die Android-Hintergrundoptionen und zeigen eine Diagnosevorschau vor dem Teilen. Beim Einrichten der Laufzeit wird der Fortschritt angezeigt.
 
-0.7.0 wurde als signiertes Update am Gerät getestet; Roam-Daten und Kopplung blieben erhalten. Das signierte
-[0.7.0-Alpha-APK samt SHA-256-Prüfsumme](https://github.com/jeamy/pi-roam-termux-mobile/releases/tag/v0.7.0) ist verfügbar.
+0.7.0 wurde als signiertes Update am Gerät getestet; Roam-Daten und Kopplung blieben erhalten.
 Offene Tests stehen in der [Prüfliste](plan-bedienung.de.md#prüfliste-070).
 
 ## Was drin ist
@@ -59,13 +70,14 @@ Foreground-Service hält ihn am Laufen und startet ihn neu, wenn Android ihn bee
 
 ## Bedienung
 
-Die Leiste über Roams Seite schaltet zwischen dem Roam auf dem **Telefon** und dem des gekoppelten **PC** um. Der Punkt
-zeigt den Stand (grün: läuft, gelb: startet oder verbindet, rot: steht), das Zahnrad öffnet die Einstellungen der App.
-Beenden geht über die Benachrichtigung. Die beiden Roams bleiben getrennt, nichts wird synchronisiert.
+Die Leiste über Roams Seite schaltet zwischen dem Roam auf dem **Telefon** und denen der gekoppelten **PCs** um, jeder ein Tab
+mit dem vergebenen Namen; **+** koppelt einen weiteren. Der Punkt
+zeigt den Stand des angezeigten Roam (grün: läuft, gelb: startet oder verbindet, rot: steht), das Zahnrad öffnet die Einstellungen der App.
+Beenden geht über die Benachrichtigung. Die Roams bleiben getrennt, nichts wird synchronisiert.
 
 Tippe auf den Statuspunkt, um den Grund und die nächsten Schritte zu sehen. Bei einer Störung kann „Jetzt erneut
 versuchen“ auch einen hängenden Tunnel ersetzen. Das beendet laufende SSH-Sitzungen vom PC zum Telefon. Ein langer
-Druck aufs App-Symbol öffnet die Schnellzugriffe. Beide Roams merken sich ihre letzte nutzbare Seite getrennt.
+Druck aufs App-Symbol öffnet die Schnellzugriffe auf das Telefon und bis zu drei PCs. Alle Roams merken sich ihre letzte nutzbare Seite getrennt.
 
 **Dateien speichern:** Roams Download-Knopf lädt zuerst in den privaten App-Cache. Danach wählst du den Speicherort im
 Android-Dialog. Wenn du den Dialog abbrichst, kannst du einen anderen Ort wählen oder den Download verwerfen. Ein Download
@@ -79,40 +91,66 @@ die du gezielt teilen kannst. Sie enthält keine Rohprotokolle, Adressen, Schlü
 
 ### PC koppeln
 
-In den Einstellungen `benutzer@adresse` des PCs, einen Namen für das Telefon und einmal das Passwort am PC eingeben, dann
-den Host-Schlüssel vergleichen und bestätigen. Das Passwort wird nicht gespeichert. Danach hält das Telefon eine
-SSH-Verbindung zum PC, die beides trägt:
+Der PC braucht Pi Roam, einen SSH-Server, der dein Passwort annimmt (nur zum Koppeln), und eine Adresse, die das Telefon
+erreicht (nächster Abschnitt). Sein Roam kann auf `127.0.0.1` bleiben; ins Netz öffnen musst du davon nichts.
 
-- **hin:** das Roam des PCs (`127.0.0.1:8799` auf beiden Seiten; Roam nimmt nur Seiten unter seinem eigenen Port an). Die
-  App meldet sich beim Koppeln dort an. Fehlt die Anmeldung später: am PC `pi-roam` ausführen und den Link in den
-  Einstellungen einfügen.
+Auf **+** tippen, dann einen Namen für den Tab (etwa S1), `benutzer@adresse` des PCs (`benutzer@adresse:port` bei anderem
+SSH-Port), einen Namen für das Telefon und einmal das Passwort am PC eingeben, dann den Host-Schlüssel vergleichen und
+bestätigen. Das Passwort wird nicht gespeichert. Für jeden PC wiederholen. Danach hält das Telefon zu jedem eine
+SSH-Verbindung, die beides trägt:
+
+- **hin:** das Roam des PCs. Jeder PC bekommt auf dem Loopback des Telefons einen eigenen Port (ab 8801), so bleiben Seiten
+  und Anmeldungen getrennt. Roam nimmt nur Seiten unter seinem eigenen Port an, die App übersetzt die Adressen dazwischen.
+  Beim Koppeln meldet sich die App dort an. Fehlt die Anmeldung später: am PC `pi-roam` ausführen und den Link in den
+  Einstellungen bei diesem PC einfügen.
 - **zurück:** ein Port auf dem Loopback des PCs (ab 8022, je Telefon einer) führt zum `sshd` der App.
 
 Damit der PC auf dem Telefon arbeitet, in dessen Roam einen SSH-Host mit dem gewählten Namen anlegen, Anmeldung
 „SSH-Einrichtung dieses Rechners“. In der Shell geht `ssh <name>`. Zum Umbenennen neu koppeln; Schlüssel und Port bleiben.
+Der Name des Tabs gilt nur in der App und lässt sich in den Einstellungen jederzeit ändern.
 
 **Was am PC entsteht** (`assets/pair.sh`): der Ordner `~/.ssh/pi-roam-phones`, eine `Include`-Zeile oben in `~/.ssh/config`
 und eine Zeile in `~/.ssh/authorized_keys`. Dieser Schlüssel darf nur den Tunnel halten und seinen letzten, toten beenden.
 „Kopplung aufheben“ verwirft auch die Anmeldung der App am Roam des PCs, ändert dort aber nichts: am PC den Ordner und die
 beiden Zeilen löschen und in Roam die Anmeldung des Telefons beenden.
 
-**NetBird:** Sein eigener SSH-Server fängt Port 22 auf der NetBird-Adresse ab. Dann die LAN-Adresse des PCs nehmen
-(unterwegs über eine NetBird-Route) oder den NetBird-SSH-Server ausschalten.
+Jeder gekoppelte PC hat in den Einstellungen seinen eigenen Bereich: Zustand, erneut versuchen, ob er auf dem Telefon arbeiten
+darf, Anmeldung, Tab umbenennen, neu koppeln und Kopplung aufheben. Das gilt nur für diesen PC, die anderen bleiben.
+
+### Die PCs erreichen: WLAN, Tailscale, NetBird
+
+Die App braucht nur SSH zum PC, also geht jedes Netz, das dorthin führt. Es zählt die Adresse, mit der du koppelst:
+
+| Adresse | Funktioniert |
+|---|---|
+| LAN (`192.168.…`, ein Name) | zu Hause; unterwegs nur über ein VPN mit einer Route in dieses Netz |
+| Tailscale (`100.…` oder der MagicDNS-Name) | überall, wo Telefon und PC im selben Tailnet sind |
+| NetBird (dessen Adresse oder Name) | überall, wo beide im selben NetBird-Netz sind |
+| anderes VPN (WireGuard …) | überall, wo es die Adresse des PCs erreicht |
+
+- Das VPN läuft als eigene App auf dem Telefon; seine Regeln müssen dem Telefon den SSH-Port des PCs erlauben. Darin läuft
+  alles über SSH, Roam selbst ist nie offen im Netz.
+- Android betreibt nur ein VPN zur Zeit. Mehrere PCs gleichzeitig brauchen also dasselbe VPN oder ein Netz, das das Telefon
+  daneben erreicht. Ein nicht erreichbarer PC wird weiter versucht und stört die anderen nicht.
+- **NetBird und Tailscale können einen eigenen SSH-Server mitbringen**, der Port 22 auf der VPN-Adresse abfängt. Zum Koppeln
+  braucht es den normalen `sshd` des PCs: den des VPNs ausschalten, `sshd` einen weiteren Port geben und mit
+  `benutzer@adresse:port` koppeln, oder die LAN-Adresse nehmen, unterwegs über eine Route.
+- Um die Adresse eines PCs zu ändern, etwa von LAN auf VPN: bei ihm **Neu koppeln** wählen. Tab und Anmeldung bleiben.
 
 ### Weitere Rechner über das VPN
 
 Der `sshd` lauscht auf Wunsch auch auf der VPN-Adresse des Telefons (NetBird, Tailscale), Port 8022, nur für die
 eingetragenen öffentlichen Schlüssel und nie im WLAN. Das passt für „Pis Schlüssel“ in einem anderen Roam. Diese Schlüssel
-gelten nur über das VPN, außer du erlaubst sie auch über den gekoppelten PC; dessen eigener Schlüssel gilt nur über seine
+gelten nur über das VPN, außer du erlaubst sie auch über die gekoppelten PCs; deren eigener Schlüssel gilt nur über die eigene
 Verbindung. Wird ein Schlüssel entfernt, enden die offenen Sitzungen.
 
 ### Sicherheit
 
-Wer mit einem Schlüssel auf dem Telefon arbeitet, der gekoppelte PC eingeschlossen, hat vollen Zugriff auf diese App: Dateien,
+Wer mit einem Schlüssel auf dem Telefon arbeitet, jeder gekoppelte PC eingeschlossen, hat vollen Zugriff auf diese App: Dateien,
 Sitzungen und gespeicherte Anmeldungen des Roam auf dem Telefon, aber auf nichts anderes dort. Passwörter nimmt der `sshd` nicht an.
 
-Den Port, unter dem die Seite des PCs erscheint, hält die App selbst, solange sie läuft. Keine andere App auf dem Telefon kann
-dort eine eigene Seite unterschieben. Das Roam auf dem Telefon hält seinen Port selbst: Steht es kurz, könnte eine andere App
+Die Ports, unter denen die Seiten der PCs erscheinen, hält die App selbst, solange sie läuft. Keine andere App auf dem Telefon kann
+dort eine eigene Seite unterschieben. Ein Port geht später nie an einen anderen PC, und Entkoppeln löscht die Anmeldung hier. Das Roam auf dem Telefon hält seinen Port selbst: Steht es kurz, könnte eine andere App
 ihn belegen; die App zeigt die Seite dann nach höchstens etwa 15 Sekunden nicht mehr.
 
 ## Bauen und testen
@@ -150,7 +188,7 @@ behält alte Paketversionen nicht: Fehlt eine, `scripts/lock-termux.py` ausführ
 | `ssh/` | Schlüssel und Einstellungen für Tunnel und `sshd` |
 | `backups/` | Roams Daten vor den letzten zwei Updates der Programme |
 
-Protokolle liegen in `files/log/`: `app.log` (Starts, Abbrüche, Beobachtungslücken), `tunnel.log` und `ssh-access.log`.
+Protokolle liegen in `files/log/`: `app.log` (Starts, Abbrüche, Beobachtungslücken), `tunnel-<n>.log` (je PC eine) und `ssh-access.log`.
 Im Debug-Build ist `adb shell run-as org.piroam.mobile cat files/log/app.log` möglich. Beim Release kannst du sie auf dem
 gekoppelten PC mit `ssh <telefon-alias> 'cat /data/data/org.piroam.mobile/files/log/app.log'` manuell lesen, wenn der
 Rückzugriff aktiv ist. Rohprotokolle können private Daten enthalten; zum Teilen lieber die Diagnosevorschau verwenden.

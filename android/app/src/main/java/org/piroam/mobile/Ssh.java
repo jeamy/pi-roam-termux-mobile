@@ -15,8 +15,8 @@ import java.net.Inet4Address;
 /**
  * SSH both ways, each one program kept running by the service's looks.
  *
- * The tunnel is this phone's connection to the machine it was paired with. It carries that machine's Roam here and, on
- * the way back, that machine's work on this phone: a port there (Settings.backPort), on its loopback, is the access here.
+ * A tunnel is this phone's connection to a machine it was paired with, one for each. It carries that machine's Roam here and, on
+ * the way back, that machine's work on this phone: a port there (Machine.backPort), on its loopback, is the access here.
  *
  * The access is an sshd on this phone's loopback for the way back, and on the VPN's address (NetBird, Tailscale) where
  * a person let other machines in; never on Wi-Fi. It takes keys only, each way its own. Whoever has one works as this app: with all of
@@ -29,10 +29,9 @@ final class Ssh {
 
     private final Context context;
     private final Runtime runtime;
-    private Door door;
-    private String blocked; // why this app has not got the door's port, or null
     private String admitted = ""; // the keys the running access lets in
-    private final Child access = new Child("ssh access"), tunnel = new Child("tunnel");
+    private final Child access = new Child("ssh access");
+    private final java.util.Map<Integer, Tunnel> tunnels = new java.util.HashMap<>(); // by the machine's id
 
     Ssh(Context context, Runtime runtime) { this.context = context; this.runtime = runtime; }
 
@@ -96,6 +95,41 @@ final class Ssh {
         }
     }
 
+    /** The way to one paired machine, and the door its page is at. */
+    private final class Tunnel {
+        private final Child child;
+        private Door door;
+        private String blocked; // why this app has not got the door's port, or null
+
+        Tunnel(int id) { child = new Child("tunnel " + id); }
+
+        void tend(Settings.Machine machine) throws IOException, InterruptedException {
+            blocked = null;
+            String inside = "door-" + machine.id;
+            if (door == null) {
+                try {
+                    door = new Door(machine.here, machine.port, new File(folder(), inside));
+                } catch (IOException e) {
+                    blocked = "127.0.0.1:" + machine.here + ": " + e.getMessage();
+                }
+            }
+            // a connection this phone lost with its network still holds the port there: have it ended
+            if (!child.alive() && child.lastLine().contains("remote port forwarding failed")) {
+                try { runtime.output(20, connect(machine, new String[0], "free")); } catch (IOException ignored) { }
+            }
+            String here = file(inside) + ":127.0.0.1:" + machine.port, back = "127.0.0.1:" + machine.backPort + ":127.0.0.1:" + PORT;
+            String[] ways = machine.back ? new String[] {"-L", here, "-R", back} : new String[] {"-L", here};
+            String[] command = connect(machine, ways, "hold");
+            child.tend(String.join(" ", command), command);
+        }
+
+        void stop() {
+            child.stop();
+            if (door != null) door.close();
+            door = null;
+        }
+    }
+
     /** Ends programs a killed app left: they hold the ports. */
     void endLeftovers() throws IOException, InterruptedException {
         for (String left : new String[] {folder().getPath() + "/", "^sshd-session"})
@@ -110,7 +144,10 @@ final class Ssh {
     void tend(Settings settings) throws IOException, InterruptedException {
         String vpn = settings.access() ? vpnAddress() : null;
         String overVpn = vpn == null ? "" : settings.keys();
-        String overBack = settings.back() ? settings.pairedKey() + "\n" + (settings.keysBack() ? settings.keys() : "") : "";
+        java.util.List<Settings.Machine> machines = settings.machines();
+        String overBack = "";
+        for (Settings.Machine machine : machines) if (machine.back) overBack += machine.key + "\n";
+        if (settings.keysBack()) overBack += settings.keys();
         String wanted = vpn + "\n" + overVpn + "\n" + overBack + "\n" + runtime.usr();
         if (!access.runs(wanted)) {
             // a connection outlives the key it came with and the sshd that took it: end them where a key went
@@ -121,29 +158,24 @@ final class Ssh {
         }
         if (admitted.isEmpty()) access.stop();
         else access.tend(wanted, runtime.usr() + "/bin/sshd", "-D", "-e", "-f", file("sshd_config"));
-        if (door != null && (!settings.paired() || door.port != settings.port())) { door.close(); door = null; }
-        if (!settings.paired()) { tunnel.stop(); return; }
-        blocked = null;
-        if (door == null) {
-            try {
-                door = new Door(settings.port(), new File(folder(), "door"));
-            } catch (IOException e) {
-                blocked = "127.0.0.1:" + settings.port() + ": " + e.getMessage();
-            }
+        java.util.Set<Integer> ids = new java.util.HashSet<>();
+        for (Settings.Machine machine : machines) ids.add(machine.id);
+        for (java.util.Iterator<java.util.Map.Entry<Integer, Tunnel>> each = tunnels.entrySet().iterator(); each.hasNext(); ) {
+            java.util.Map.Entry<Integer, Tunnel> tunnel = each.next();
+            if (ids.contains(tunnel.getKey())) continue;
+            tunnel.getValue().stop();
+            each.remove();
         }
-        Settings.Target target = settings.target();
-        // a connection this phone lost with its network still holds the port there: have it ended
-        if (!tunnel.alive() && tunnel.lastLine().contains("remote port forwarding failed")) {
-            try { runtime.output(20, connect(target, new String[0], "free")); } catch (IOException ignored) { }
+        for (Settings.Machine machine : machines) {
+            Tunnel tunnel = tunnels.get(machine.id);
+            if (tunnel == null) tunnels.put(machine.id, tunnel = new Tunnel(machine.id));
+            tunnel.tend(machine);
         }
-        String here = file("door") + ":127.0.0.1:" + settings.port(), back = "127.0.0.1:" + settings.backPort() + ":127.0.0.1:" + PORT;
-        String[] ways = settings.back() ? new String[] {"-L", here, "-R", back} : new String[] {"-L", here};
-        String[] command = connect(target, ways, "hold");
-        tunnel.tend(String.join(" ", command), command);
     }
 
-    private String[] connect(Settings.Target target, String[] ways, String what) throws IOException {
-        java.util.List<String> command = options(target, "known_hosts", "BatchMode=yes", "ExitOnForwardFailure=yes",
+    private String[] connect(Settings.Machine machine, String[] ways, String what) throws IOException {
+        Settings.Target target = machine.target;
+        java.util.List<String> command = options(target, hosts(machine.id).getName(), "BatchMode=yes", "ExitOnForwardFailure=yes",
                 "PermitLocalCommand=" + (ways.length > 0 ? "yes" : "no"), "LocalCommand=echo " + READY,
                 "StreamLocalBindUnlink=yes", "ServerAliveInterval=30", "ServerAliveCountMax=2", "PreferredAuthentications=publickey");
         java.util.Collections.addAll(command, "-i", file("id"));
@@ -171,7 +203,7 @@ final class Ssh {
 
     /**
      * Pairs with a machine whose host key (as scan gave it) a person trusted: signs in once by password and runs
-     * assets/pair.sh there. The key takes the place of the last machine's only when all went well.
+     * assets/pair.sh there. Nothing of the machines paired so far changes here; keep() ends it.
      */
     Pairing pair(Settings.Target target, String hostKey, String password, String name) throws IOException, InterruptedException {
         String host = key("host"), values = "phone_name='" + name + "'\nphone_key='" + key("id") + "'\nphone_user='" + user() + "'\nphone_host='"
@@ -198,33 +230,43 @@ final class Ssh {
         java.util.regex.Matcher paired = java.util.regex.Pattern.compile("(?m)^PAIRED ([0-9]{1,5}) ([0-9]{1,5}) (ssh-ed25519 .+)$").matcher(said);
         java.util.regex.Matcher link = java.util.regex.Pattern.compile("(?m)^LINK (\\S+)$").matcher(said);
         if (!paired.find() || Settings.parseKeys(paired.group(3)) == null) throw new IOException(said);
-        if (!new File(folder(), "known_hosts.new").renameTo(new File(folder(), "known_hosts"))) throw new IOException("known_hosts");
         return new Pairing(Integer.parseInt(paired.group(1)), Integer.parseInt(paired.group(2)), paired.group(3).trim(), link.find() ? link.group(1) : null);
     }
 
     boolean accessible() { return access.alive(); }
 
     /** The tunnel is up, and so is the door to it. */
-    boolean tunnelReady() { return door != null && tunnel.ready(); }
+    boolean tunnelReady(int id) {
+        Tunnel tunnel = tunnels.get(id);
+        return tunnel != null && tunnel.door != null && tunnel.child.ready();
+    }
 
     /** A person asked to try again. `answers`: the computer's Roam does, through the tunnel. */
-    void retry(boolean answers) {
-        Retry what = Retry.of(tunnel.alive(), tunnel.ready(), answers, tunnel.age());
+    void retry(int id, boolean answers) {
+        Tunnel tunnel = tunnels.get(id);
+        if (tunnel == null) return;
+        Child child = tunnel.child;
+        Retry what = Retry.of(child.alive(), child.ready(), answers, child.age());
         if (what == Retry.LEAVE) return;
         runtime.log("tunnel tried again");
-        tunnel.renew();
+        child.renew();
     }
 
     /** ssh is on its way to the computer. */
-    boolean tunnelTrying() { return tunnel.alive() && !tunnel.ready() && tunnel.age() < Retry.COMING_UP_MS; }
+    boolean tunnelTrying(int id) {
+        Tunnel tunnel = tunnels.get(id);
+        return tunnel != null && tunnel.child.alive() && !tunnel.child.ready() && tunnel.child.age() < Retry.COMING_UP_MS;
+    }
 
-    String tunnelTrouble() { return blocked != null ? blocked : tunnel.lastLine(); }
+    String tunnelTrouble(int id) {
+        Tunnel tunnel = tunnels.get(id);
+        return tunnel == null ? "" : tunnel.blocked != null ? tunnel.blocked : tunnel.child.lastLine();
+    }
 
     void stop() {
         access.stop();
-        tunnel.stop();
-        if (door != null) door.close();
-        door = null;
+        for (Tunnel tunnel : tunnels.values()) tunnel.stop();
+        tunnels.clear();
     }
 
     /** This phone's IPv4 address in the VPN, or null without one. */
@@ -298,10 +340,26 @@ final class Ssh {
         }
     }
 
-    /** Whether a machine is the one paired last. */
-    boolean trusted(String hostKey) throws IOException { return hostKey.equals(Runtime.read(new File(folder(), "known_hosts"))); }
+    /** Whether the machine with this id showed the same host key when it was paired, at whichever address. */
+    boolean trusted(int id, String hostKey) throws IOException {
+        File hosts = hosts(id);
+        return hosts.isFile() && material(hostKey).equals(material(Runtime.read(hosts)));
+    }
 
-    void forget() throws IOException { new File(folder(), "known_hosts").delete(); }
+    private static String material(String line) { return line.trim().substring(line.trim().indexOf(' ') + 1); }
+
+    /** The host key trusted while pairing is the one of the machine kept with this id. */
+    void keep(int id) throws IOException {
+        if (!new File(folder(), "known_hosts.new").renameTo(hosts(id))) throw new IOException("known_hosts");
+    }
+
+    void forget(int id) throws IOException { hosts(id).delete(); }
+
+    private File hosts(int id) throws IOException {
+        File hosts = new File(folder(), "known_hosts-" + id), only = new File(folder(), "known_hosts");
+        if (id == 1 && !hosts.exists() && only.exists()) only.renameTo(hosts); // until 0.7, of the one machine
+        return hosts;
+    }
 
     private static String hostPrint; // it never changes while the app is installed
 

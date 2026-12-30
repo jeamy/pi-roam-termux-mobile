@@ -19,6 +19,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -29,7 +30,10 @@ public final class MainActivity extends Activity implements RoamService.Listener
     private static final int FILES = 1, SAVE = 2;
 
     private WebView web;
-    private TextView phone, other, dot;
+    private LinearLayout tabs; // this phone, then the paired computers
+    private HorizontalScrollView tabsScroll;
+    private String tabsShown = "";
+    private TextView dot;
     private String pending; // a sign-in link, until the tunnel is up
     private LinearLayout status;
     private TextView words;
@@ -40,7 +44,6 @@ public final class MainActivity extends Activity implements RoamService.Listener
     private boolean signingIn;
     private String language;
     private String loaded; // the origin shown, or null
-    private int epoch;
     private boolean resuming; // the page loading is the one kept: where it fails, home is next, once
     private boolean forget; // the pages before the one loading now were another Roam's
     private ValueCallback<Uri[]> files;
@@ -55,13 +58,6 @@ public final class MainActivity extends Activity implements RoamService.Listener
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         language = Settings.language(this);
-        epoch = new Settings(this).epoch();
-        if (epoch != getPreferences(MODE_PRIVATE).getInt("epoch", 0)) {
-            // another computer has the same address here: nothing the last one's page kept may reach it. This phone's
-            // Roam signs in anew by itself
-            android.webkit.WebStorage.getInstance().deleteAllData();
-            getPreferences(MODE_PRIVATE).edit().putInt("epoch", epoch).commit();
-        }
         downloads = Downloads.of(this);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
@@ -125,24 +121,80 @@ public final class MainActivity extends Activity implements RoamService.Listener
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(0xFF1B1B1F);
-        phone = item(getString(R.string.phone));
-        phone.setOnClickListener(v -> show(false));
-        other = item(getString(R.string.computer));
-        other.setOnClickListener(v -> show(true));
-        phone.setContentDescription(getString(R.string.show_phone));
-        other.setContentDescription(getString(R.string.show_computer));
+        tabs = new LinearLayout(this);
+        tabsScroll = new HorizontalScrollView(this);
+        tabsScroll.setHorizontalScrollBarEnabled(false);
+        tabsScroll.addView(tabs);
         dot = item("●");
         dot.setOnClickListener(v -> panel.setVisibility(panel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
         TextView gear = item("⚙");
         gear.setTextSize(20);
         gear.setContentDescription(getString(R.string.settings));
         gear.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
-        bar.addView(phone);
-        bar.addView(other);
-        bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        bar.addView(tabsScroll, new LinearLayout.LayoutParams(0, -2, 1));
         bar.addView(dot);
         bar.addView(gear);
         return bar;
+    }
+
+    /** A tab for this phone and one for each paired computer, made anew only when they changed. */
+    private void showTabs(Settings settings) {
+        java.util.List<Settings.Machine> machines = settings.machines();
+        Settings.Machine shown = settings.shown();
+        StringBuilder now = new StringBuilder();
+        for (Settings.Machine machine : machines) now.append(machine.id).append(' ').append(machine.title).append('\n');
+        if (tabs.getChildCount() == 0 || !now.toString().equals(tabsShown)) {
+            tabsShown = now.toString();
+            tabs.removeAllViews();
+            tab(0, getString(R.string.phone), getString(R.string.show_phone));
+            for (Settings.Machine machine : machines) tab(machine.id, machine.title, getString(R.string.show_computer, machine.title));
+            TextView more = item("+");
+            more.setTextSize(20);
+            more.setContentDescription(getString(R.string.pair_new));
+            more.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.PAIR, true)));
+            tabs.addView(more);
+            shortcuts(machines);
+        }
+        for (int i = 0; i < tabs.getChildCount() - 1; i++) {
+            TextView tab = (TextView) tabs.getChildAt(i);
+            boolean chosen = (int) tab.getTag() == (shown == null ? 0 : shown.id);
+            tab.setTextColor(chosen ? Color.WHITE : 0xFF8A8A94);
+            tab.setTypeface(null, chosen ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            if (chosen && !tab.isSelected()) tab.post(() -> tabsScroll.requestChildFocus(tab, tab));
+            tab.setSelected(chosen);
+        }
+    }
+
+    private void tab(int id, String title, String description) {
+        TextView tab = item(title);
+        tab.setTag(id);
+        tab.setMaxLines(1);
+        tab.setContentDescription(description);
+        tab.setOnClickListener(v -> show(id));
+        tabs.addView(tab);
+    }
+
+    /** The launcher's shortcuts to the computers; this phone's and the settings' are fixed (res/xml/shortcuts.xml). */
+    private void shortcuts(java.util.List<Settings.Machine> machines) {
+        android.content.pm.ShortcutManager manager = getSystemService(android.content.pm.ShortcutManager.class);
+        if (manager == null) return;
+        java.util.List<android.content.pm.ShortcutInfo> shortcuts = new java.util.ArrayList<>();
+        java.util.Set<String> gone = new java.util.HashSet<>();
+        int most = Math.min(3, manager.getMaxShortcutCountPerActivity() - 2);
+        for (Settings.Machine machine : machines) {
+            if (shortcuts.size() >= most) break;
+            shortcuts.add(new android.content.pm.ShortcutInfo.Builder(this, "machine-" + machine.id).setShortLabel(machine.title)
+                    .setLongLabel(getString(R.string.show_computer, machine.title)).setRank(shortcuts.size())
+                    .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_foreground))
+                    .setIntent(new Intent(Intent.ACTION_VIEW, null, this, MainActivity.class).putExtra(SHOW, String.valueOf(machine.id))).build());
+        }
+        for (android.content.pm.ShortcutInfo pinned : manager.getPinnedShortcuts()) {
+            boolean kept = !pinned.getId().startsWith("machine-");
+            for (Settings.Machine machine : machines) kept |= pinned.getId().equals("machine-" + machine.id);
+            if (!kept) gone.add(pinned.getId());
+        }
+        manager.setDynamicShortcuts(shortcuts);
+        if (!gone.isEmpty()) manager.disableShortcuts(new java.util.ArrayList<>(gone));
     }
 
     private TextView item(String text) {
@@ -174,7 +226,7 @@ public final class MainActivity extends Activity implements RoamService.Listener
         told.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         panel.addView(told);
         again = choice(R.string.again, () -> RoamService.retry(this));
-        change = choice(R.string.to_phone, () -> { panel.setVisibility(View.GONE); show(false); });
+        change = choice(R.string.to_phone, () -> { panel.setVisibility(View.GONE); show(0); });
         choice(R.string.settings, () -> { panel.setVisibility(View.GONE); startActivity(new Intent(this, SettingsActivity.class)); });
         choice(R.string.close, () -> panel.setVisibility(View.GONE));
         return panel;
@@ -232,16 +284,17 @@ public final class MainActivity extends Activity implements RoamService.Listener
 
     /** The panel, the banner and the full-page status say the same. */
     private void tell(RoamService.State state, String detail, boolean trying, Settings settings, boolean page) {
-        boolean central = settings.central(), running = state == RoamService.State.RUNNING, setup = state == RoamService.State.INSTALLING;
+        Settings.Machine shown = settings.shown();
+        boolean central = shown != null, running = state == RoamService.State.RUNNING, setup = state == RoamService.State.INSTALLING;
         Trouble trouble = running || setup || state == RoamService.State.STOPPED ? Trouble.NONE : Trouble.of(detail);
         String why = setup ? detail : trouble == Trouble.NONE ? "" : getString(trouble.text);
         String extra = trouble == Trouble.OTHER ? Trouble.details(detail) : "";
-        String how = getString(text(state, settings));
+        String how = RoamService.words(this, state);
         String all = how + (why.isEmpty() ? "" : "\n\n" + why) + (extra.isEmpty() ? "" : "\n\n" + extra);
         words.setText(all);
         // trying again ends the way back, too, and with it what the computer runs here
-        boolean mayTry = !running && !setup, cuts = central && mayTry && trouble == Trouble.NO_ANSWER && settings.back();
-        told.setText(getString(central ? R.string.computer_roam : R.string.phone_roam) + "\n" + all
+        boolean mayTry = !running && !setup, cuts = central && mayTry && trouble == Trouble.NO_ANSWER && shown.back;
+        told.setText((central ? getString(R.string.computer_roam, shown.title) : getString(R.string.phone_roam)) + "\n" + all
                 + (trying && !running ? "\n\n" + getString(R.string.trying) : "") + (cuts ? "\n\n" + getString(R.string.again_cuts) : ""));
         again.setVisibility(mayTry ? View.VISIBLE : View.GONE);
         again.setText(state == RoamService.State.STOPPED ? R.string.start : R.string.again);
@@ -250,10 +303,12 @@ public final class MainActivity extends Activity implements RoamService.Listener
         banner.setText(getString(trying ? R.string.cut_trying : R.string.cut));
     }
 
-    private void show(boolean central) {
+    /** Shows the computer with this id, or this phone for 0. */
+    private void show(int id) {
         Settings settings = new Settings(this);
-        if (central && !settings.paired()) startActivity(new Intent(this, SettingsActivity.class));
-        else if (central != settings.central()) RoamService.show(this, central);
+        Settings.Machine shown = settings.shown();
+        if (id != 0 && settings.machine(id) == null) return; // unpaired since
+        if (id != (shown == null ? 0 : shown.id)) RoamService.show(this, id);
     }
 
     /** Android stops background work of apps it optimizes: ask for the exception, and for notifications, once. */
@@ -270,12 +325,38 @@ public final class MainActivity extends Activity implements RoamService.Listener
         super.onStart();
         if (outdated()) return;
         RoamService.listen(this);
+        clean();
         downloads.listen(this::showDownload);
     }
 
-    /** The language or the computer changed: starts over, with a page that remembers nothing. */
+    /**
+     * Takes away the sign-ins to computers no longer paired: a page of their origin, made here without a request, empties
+     * its storage. No other computer ever gets their port (Settings.hereFor), so nothing could reach one meanwhile.
+     */
+    private void clean() {
+        for (String origin : new Settings(this).left()) {
+            if (origin.equals(loaded)) continue; // its page still shows: the next time
+            android.webkit.WebStorage.getInstance().deleteOrigin(origin);
+            WebView broom = new WebView(this);
+            broom.getSettings().setJavaScriptEnabled(true);
+            broom.getSettings().setDomStorageEnabled(true);
+            broom.getSettings().setBlockNetworkLoads(true);
+            broom.setWebViewClient(new WebViewClient() {
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                    view.evaluateJavascript("(()=>{try{localStorage.clear();return location.origin+' '+localStorage.length}catch(e){return ''}})()", answer -> {
+                        if (("\"" + origin + " 0\"").equals(answer)) new Settings(MainActivity.this).cleaned(origin);
+                        view.destroy();
+                    });
+                }
+            });
+            broom.loadDataWithBaseURL(origin + "/", "<!doctype html>", "text/html", "utf-8", null);
+        }
+    }
+
+    /** The language changed: starts over. */
     private boolean outdated() {
-        if (language.equals(Settings.language(this)) && epoch == new Settings(this).epoch()) return false;
+        if (language.equals(Settings.language(this))) return false;
         RoamService.listen(null);
         recreate();
         return true;
@@ -292,15 +373,10 @@ public final class MainActivity extends Activity implements RoamService.Listener
     public void changed(RoamService.State state, String detail, boolean trying) {
         Settings settings = new Settings(this);
         String origin = settings.origin();
-        for (TextView view : new TextView[] {phone, other}) {
-            boolean chosen = (view == other) == settings.central();
-            view.setTextColor(chosen ? Color.WHITE : 0xFF8A8A94);
-            view.setTypeface(null, chosen ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-            view.setSelected(chosen);
-        }
+        showTabs(settings);
         boolean broken = state == RoamService.State.FAILED || state == RoamService.State.STOPPED;
         dot.setTextColor(state == RoamService.State.RUNNING ? 0xFF4CAF6E : broken ? 0xFFE05555 : 0xFFE0A030);
-        dot.setContentDescription(getString(text(state, settings)));
+        dot.setContentDescription(RoamService.words(this, state));
         boolean running = state == RoamService.State.RUNNING;
         if (running && pending != null && pending.startsWith(origin + "/")) {
             forget = loaded != null && !origin.equals(loaded);
@@ -312,7 +388,7 @@ public final class MainActivity extends Activity implements RoamService.Listener
             forget = true;
             loaded = origin;
             resuming = true;
-            web.loadUrl(origin + kept(settings.central(), settings));
+            web.loadUrl(origin + LastPage.kept(getPreferences(MODE_PRIVATE).getString(page(settings.shown()), null), origin));
         }
         // The computer's page stays while its tunnel comes back and connects again by itself: its port is this app's
         // (Door). This phone's Roam has its port itself, so without it another app could: its page goes at once.
@@ -324,46 +400,29 @@ public final class MainActivity extends Activity implements RoamService.Listener
         tell(state, detail, trying, settings, page);
     }
 
-    /** The page shown last of a Roam: the computer's only while it is the same computer. */
-    private String kept(boolean central, Settings settings) {
-        android.content.SharedPreferences pages = getPreferences(MODE_PRIVATE);
-        if (central && pages.getInt("page.computer.epoch", -1) != settings.epoch()) return "/";
-        return LastPage.kept(pages.getString(central ? "page.computer" : "page.phone", null), settings.origin(central));
-    }
+    /** Where the page shown last of a Roam is kept. */
+    private static String page(Settings.Machine machine) { return machine == null ? "page.phone" : "page." + machine.id; }
 
     private void keep(String url) {
         Settings settings = new Settings(this);
-        for (boolean central : new boolean[] {false, true}) {
-            String page = central && !settings.paired() ? null : LastPage.of(url, settings.origin(central));
-            if (page == null) continue;
-            android.content.SharedPreferences.Editor pages = getPreferences(MODE_PRIVATE).edit();
-            pages.putString(central ? "page.computer" : "page.phone", page);
-            if (central) pages.putInt("page.computer.epoch", epoch);
-            pages.apply();
-        }
-    }
-
-    private static int text(RoamService.State state, Settings settings) {
-        switch (state) {
-            case INSTALLING: return R.string.installing;
-            case STARTING: return R.string.starting;
-            case CONNECTING: return R.string.connecting;
-            case STOPPED: return R.string.stopped;
-            case FAILED: return R.string.failed;
-            default: return settings.central() ? R.string.connected : R.string.running;
+        java.util.List<Settings.Machine> all = new java.util.ArrayList<>(settings.machines());
+        all.add(null); // this phone
+        for (Settings.Machine machine : all) {
+            String page = LastPage.of(url, Settings.origin(machine));
+            if (page != null) getPreferences(MODE_PRIVATE).edit().putString(page(machine), page).apply();
         }
     }
 
     /** This phone's person owns this Pi: a page without a sign-in gets a fresh one-time link. */
     private void signIn() {
-        if (signingIn || new Settings(this).central()) return;
+        if (signingIn || new Settings(this).shown() != null) return;
         signingIn = true;
         new Thread(() -> {
             try {
                 String link = new Runtime(this).start();
                 runOnUiThread(() -> {
                     // the person may have switched meanwhile: this link is this phone's
-                    if (!isDestroyed() && !new Settings(this).central()) web.loadUrl(link);
+                    if (!isDestroyed() && new Settings(this).shown() == null) web.loadUrl(link);
                 });
             } catch (Exception e) {
                 new Runtime(this).log("sign-in failed: " + e.getMessage());
@@ -383,13 +442,14 @@ public final class MainActivity extends Activity implements RoamService.Listener
         if (!outdated()) take(intent); // else onCreate takes it
     }
 
-    /** What the app's shortcuts open: one of two words, nothing else counts. */
+    /** What the app's shortcuts open: the word phone or a paired computer's id, nothing else counts. */
     private static final String SHOW = "show";
 
     private void take(Intent intent) {
         String which = intent.getStringExtra(SHOW);
         intent.removeExtra(SHOW);
-        if ("phone".equals(which) || "computer".equals(which)) show("computer".equals(which));
+        if ("phone".equals(which)) show(0);
+        else if (which != null && which.matches("[1-9][0-9]{0,8}")) show(Integer.parseInt(which));
         String link = intent.getStringExtra(LINK);
         if (link == null || !isPi(Uri.parse(link))) return;
         pending = link;
@@ -450,8 +510,7 @@ public final class MainActivity extends Activity implements RoamService.Listener
             if (!request.isForMainFrame() || !isPi(request.getUrl())) return;
             if (resuming) {
                 resuming = false;
-                boolean central = new Settings(MainActivity.this).central();
-                getPreferences(MODE_PRIVATE).edit().remove(central ? "page.computer" : "page.phone").apply();
+                getPreferences(MODE_PRIVATE).edit().remove(page(new Settings(MainActivity.this).shown())).apply();
             }
             // not again by itself: the service first finds out whether what listens there is Roam's
             loaded = null;

@@ -10,9 +10,12 @@ final class PairFlow {
 
     /** What the person entered; the password is kept in memory for the attempt alone. */
     static final class Wish {
-        final String target, name, password;
+        /** The tab's name; user@host; what the computer calls this phone. */
+        final String title, target, name, password;
+        /** The id of the computer paired again, or 0 for one more. */
+        final int again;
 
-        Wish(String target, String name, String password) { this.target = target; this.name = name; this.password = password; }
+        Wish(String title, String target, String name, String password, int again) { this.title = title; this.again = again; this.target = target; this.name = name; this.password = password; }
     }
 
     private Step step = Step.IDLE;

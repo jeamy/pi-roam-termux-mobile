@@ -32,6 +32,45 @@ public class LogicTest {
         for (String bad : new String[] {"", "-x", "A", "a b", "a.b", "tunnel", "tmp", "a/../b", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}) assertFalse(bad, Settings.isName(bad));
     }
 
+    @Test public void titles() {
+        assertEquals("S1", Settings.title("  S1 "));
+        assertEquals("Büro PC", Settings.title("Büro \n PC"));
+        for (String bad : new String[] {"", "  ", "aaaaaaaaaaaaaaaaaaaaaaaaa", "a\u0007b"}) assertEquals(bad, "", Settings.title(bad));
+    }
+
+    @Test public void places() {
+        assertEquals("1", Settings.placed("", 1, 0));
+        assertEquals("one more", "1,2", Settings.placed("1", 2, 0));
+        assertEquals("again", "1,2,3", Settings.placed("1,2,3", 2, 2));
+        assertEquals("a new one in its place", "1,4,3", Settings.placed("1,2,3", 4, 2));
+    }
+
+    private static String rewritten(boolean request, String text) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        InputStream in = new ByteArrayInputStream(text.replace("\n", "\r\n").getBytes("ISO-8859-1"));
+        if (request) Rewrite.request(in, out, 8802, 8799); else Rewrite.answer(in, out, 8802, 8799);
+        return out.toString("ISO-8859-1").replace("\r\n", "\n");
+    }
+
+    @Test public void requestsForAnotherPort() throws IOException {
+        String body = "Host: 127.0.0.1:8802\n\n";
+        assertEquals("POST /a HTTP/1.1\nHost: 127.0.0.1:8799\nOrigin: http://127.0.0.1:8799\nReferer: http://127.0.0.1:8799/w/a\nConnection: close\n\n" + body,
+                rewritten(true, "POST /a HTTP/1.1\nHost: 127.0.0.1:8802\nConnection: keep-alive\nOrigin: http://127.0.0.1:8802\nreferer: http://127.0.0.1:8802/w/a\n\n" + body));
+        String foreign = "GET / HTTP/1.1\nHost: evil.example:8802\nOrigin: http://127.0.0.1:88020\nReferer: http://127.0.0.1:88020/\nConnection: close\n\n";
+        assertEquals("another page stays another", foreign, rewritten(true, foreign));
+        assertEquals("a WebSocket's", "GET /chord HTTP/1.1\nHost: 127.0.0.1:8799\nConnection: Upgrade\nUpgrade: websocket\n\n" + body,
+                rewritten(true, "GET /chord HTTP/1.1\nHost: 127.0.0.1:8802\nConnection: Upgrade\nUpgrade: websocket\n\n" + body));
+        assertEquals("", rewritten(true, ""));
+        assertThrows(IOException.class, () -> rewritten(true, "GET / HTTP/1.1\nHost: 127.0.0.1:8802\n"));
+    }
+
+    @Test public void answersFromAnotherPort() throws IOException {
+        assertEquals("HTTP/1.1 100 Continue\n\nHTTP/1.1 200 OK\nContent-Security-Policy: script-src http://127.0.0.1:8802/x/ ws://127.0.0.1:8802; img-src http://127.0.0.1:87990\n\nhttp://127.0.0.1:8799/",
+                rewritten(false, "HTTP/1.1 100 Continue\n\nHTTP/1.1 200 OK\nContent-Security-Policy: script-src http://127.0.0.1:8799/x/ ws://127.0.0.1:8799; img-src http://127.0.0.1:87990\n\nhttp://127.0.0.1:8799/"));
+        String frames = "HTTP/1.1 101 Switching Protocols\nUpgrade: websocket\n\n\u0081\u0002\n";
+        assertEquals(frames, rewritten(false, frames));
+    }
+
     @Test public void retry() {
         assertEquals(Retry.START, Retry.of(false, false, false, 0));
         assertEquals("a second tap finds the first at work", Retry.LEAVE, Retry.of(true, false, false, 3_000));
@@ -117,6 +156,7 @@ public class LogicTest {
                 + "2026-12-27 22:00:45 the server runs, after 8640 ms\n"
                 + "2026-12-27 22:01:00 the server runs, after 8640 ms http://127.0.0.1:8798/_pi-roam/sign-in/owner/#secret\n"
                 + "2026-12-28 08:13:00 tunnel ended: ssh: connect to host 10.9.8.7 port 22: Connection timed out\n"
+                + "2026-12-28 08:14:00 tunnel 2 ended: Connection reset by peer\n"
                 + "2026-12-28 08:20:00 no look for 300 s: the phone slept\n"
                 + "2026-12-28 08:30:00 service restarted by Android\n"
                 + "2026-12-28 08:31:00 sign-in failed: http://127.0.0.1:8798/_pi-roam/sign-in/owner/#secret\n"
@@ -124,7 +164,7 @@ public class LogicTest {
                 + "rubbish service started\n2026-12-28 08:33:00 stopped by the user";
         StringBuilder all = new StringBuilder();
         for (Diagnosis.Entry entry : Diagnosis.of(log)) all.append(entry.time.substring(11)).append(' ').append(entry.event).append(' ').append(entry.number).append(' ').append(entry.trouble).append('\n');
-        assertEquals("22:00:27 STARTED -1 NONE\n22:00:45 SERVER 8640 NONE\n08:13:00 TUNNEL_ENDED -1 TIMEOUT\n08:20:00 GAP 300 NONE\n"
+        assertEquals("22:00:27 STARTED -1 NONE\n22:00:45 SERVER 8640 NONE\n08:13:00 TUNNEL_ENDED -1 TIMEOUT\n08:14:00 TUNNEL_ENDED -1 LOST\n08:20:00 GAP 300 NONE\n"
                 + "08:30:00 RESTARTED -1 NONE\n08:32:00 SERVER_FAILED -1 OTHER\n08:33:00 STOPPED -1 NONE\n", all.toString());
         assertEquals(1, Diagnosis.last(Diagnosis.of(log), 1, Diagnosis.Event.STARTED, Diagnosis.Event.STOPPED).size());
         assertEquals(0, Diagnosis.of("").size());
@@ -132,15 +172,15 @@ public class LogicTest {
 
     @Test public void pairing() {
         PairFlow flow = new PairFlow();
-        int first = flow.begin(new PairFlow.Wish("a@b", "phone", "secret"));
-        assertEquals("twice is once", 0, flow.begin(new PairFlow.Wish("a@b", "phone", "secret")));
+        int first = flow.begin(new PairFlow.Wish("S1", "a@b", "phone", "secret", 0));
+        assertEquals("twice is once", 0, flow.begin(new PairFlow.Wish("S1", "a@b", "phone", "secret", 0)));
         assertEquals("nothing to trust yet", 0, flow.trust());
         assertTrue(flow.found(first, "key", "print"));
         assertFalse("told twice", flow.found(first, "other key", "print"));
         flow.refuse();
         assertNull("the password is gone", flow.wish());
         assertEquals("a dialog of before", 0, flow.trust());
-        int second = flow.begin(new PairFlow.Wish("c@d", "phone", "secret"));
+        int second = flow.begin(new PairFlow.Wish("S2", "c@d", "phone", "secret", 0));
         assertFalse("a late answer", flow.found(first, "key", "print"));
         assertFalse(flow.failed(first, "late"));
         assertTrue(flow.found(second, "key", "print"));
@@ -151,7 +191,7 @@ public class LogicTest {
         assertTrue(flow.failed(second, "Permission denied"));
         assertEquals("Permission denied", flow.trouble());
         assertNull(flow.wish());
-        int third = flow.begin(new PairFlow.Wish("c@d", "phone", "secret"));
+        int third = flow.begin(new PairFlow.Wish("S2", "c@d", "phone", "secret", 0));
         assertEquals("", flow.trouble());
         flow.found(third, "key", "print");
         flow.trust();

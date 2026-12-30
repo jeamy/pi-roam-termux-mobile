@@ -22,8 +22,8 @@ android {
         minSdk 26
         // 28: Android 10+ refuses to run programs from an app's data folder for targetSdk >= 29. Sideload only.
         targetSdk 28
-        versionCode 20
-        versionName '0.7.0'
+        versionCode 21
+        versionName '0.8.0'
     }
     signingConfigs {
         if (keystoreFile.exists()) release {

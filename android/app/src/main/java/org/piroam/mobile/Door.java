@@ -16,19 +16,24 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * The loopback port the paired computer's page is at, held by this app for as long as its service runs, tunnel or not.
+ * The loopback port a paired computer's page is at, held by this app for as long as its service runs, tunnel or not.
  * ssh itself listens on a socket in the private folder only. Were the port ssh's, any app of the phone could take it in a
  * moment without a tunnel, and an open page, which goes on asking, would hand its sign-in over.
+ *
+ * Every computer has a port of its own here, while their Roams mostly have the same one there and take only pages under it:
+ * Rewrite stands between.
  */
 final class Door {
     final int port;
+    private final int there;
     private final File inside;
     private final ServerSocket server;
     private final Set<Closeable> open = Collections.synchronizedSet(new HashSet<>());
 
     /** Throws when another app has the port. */
-    Door(int port, File inside) throws IOException {
+    Door(int port, int there, File inside) throws IOException {
         this.port = port;
+        this.there = there;
         this.inside = inside;
         server = new ServerSocket(port, 50, InetAddress.getByName("127.0.0.1"));
         start("door", () -> {
@@ -56,9 +61,13 @@ final class Door {
         try {
             tunnel.connect(new LocalSocketAddress(inside.getPath(), LocalSocketAddress.Namespace.FILESYSTEM));
             start("door-back", () -> {
-                try { copy(tunnel.getInputStream(), visitor.getOutputStream()); } finally { visitor.close(); }
+                try {
+                    if (port == there) copy(tunnel.getInputStream(), visitor.getOutputStream());
+                    else Rewrite.answer(tunnel.getInputStream(), visitor.getOutputStream(), port, there);
+                } finally { visitor.close(); }
             });
-            copy(visitor.getInputStream(), tunnel.getOutputStream());
+            if (port == there) copy(visitor.getInputStream(), tunnel.getOutputStream());
+            else Rewrite.request(visitor.getInputStream(), tunnel.getOutputStream(), port, there);
             tunnel.shutdownOutput(); // the answer may still be on its way
             synchronized (visitor) { while (!visitor.isClosed()) visitor.wait(1000); }
         } catch (InterruptedException ignored) {
@@ -72,7 +81,7 @@ final class Door {
         }
     }
 
-    private static void copy(InputStream in, OutputStream out) throws IOException {
+    static void copy(InputStream in, OutputStream out) throws IOException {
         byte[] buffer = new byte[16 * 1024];
         for (int n; (n = in.read(buffer)) >= 0; ) { out.write(buffer, 0, n); out.flush(); }
     }

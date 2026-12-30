@@ -18,8 +18,8 @@ final class Diagnosis {
         SERVER_FAILED("start \\d{1,2} failed: .*", R.string.event_server_failed),
         INSTALLED("installed [0-9a-f]{12}", R.string.event_installed),
         UPDATE_FAILED("update failed: .*", R.string.event_update_failed),
-        TUNNEL("tunnel started", R.string.event_tunnel),
-        TUNNEL_ENDED("tunnel ended: .*", R.string.event_tunnel_ended),
+        TUNNEL("tunnel(?: \\d{1,9})? started", R.string.event_tunnel),
+        TUNNEL_ENDED("tunnel(?: \\d{1,9})? ended: .*", R.string.event_tunnel_ended),
         GAP("no look for (\\d{1,9}) s(?:: the phone slept)?", R.string.event_gap);
 
         final Pattern form;

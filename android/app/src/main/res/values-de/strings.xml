@@ -8,8 +8,8 @@
     <string name="stop">Beenden</string>
     <string name="start">Starten</string>
     <string name="settings">Einstellungen</string>
-    <string name="connecting">Verbinde mit dem anderen Roam …</string>
-    <string name="connected">Mit dem anderen Roam verbunden</string>
+    <string name="connecting">Verbinde mit %1$s …</string>
+    <string name="connected">Mit %1$s verbunden</string>
     <string name="keep_local">Roam auf dem Telefon trotzdem weiterlaufen lassen</string>
     <string name="target">benutzer@adresse des PCs</string>
     <string name="compare">Ist das der Host-Schlüssel von %1$s?\n\n%2$s\n\nDort vergleichen mit:\nssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</string>
@@ -31,7 +31,7 @@
     <string name="no_keys">Zuerst einen öffentlichen Schlüssel eintragen</string>
     <string name="phone">Telefon</string>
     <string name="computer">PC</string>
-    <string name="pair_title">Gekoppelter PC</string>
+    <string name="pair_title">Gekoppelte PCs</string>
     <string name="pair_note">Zeigt das Roam des PCs hier an und lässt ihn auf diesem Telefon arbeiten, beides über eine SSH-Verbindung, die das Telefon aufbaut. Beim Koppeln meldet sich die App dort einmal mit deinem Passwort an (es wird nicht gespeichert), trägt in beide Richtungen einen Schlüssel ein (dort in ~/.ssh) und meldet sich an dessen Roam an. Der PC hat danach vollen Zugriff auf diese App: Dateien, Sitzungen und gespeicherte Anmeldungen des Roam auf dem Telefon.</string>
     <string name="password">Dein Passwort dort</string>
     <string name="no_password">Bitte dein Passwort auf dem PC eingeben</string>
@@ -48,7 +48,7 @@
     <string name="language">Sprache</string>
     <string name="language_phone">Wie das Telefon</string>
     <string name="language_note">Roams Oberfläche zieht mit, solange dort „Browsersprache“ gewählt ist (Deine Einstellungen → Präferenzen → Sprache und Region).</string>
-    <string name="keys_back">Diese Schlüssel gelten auch über den gekoppelten PC</string>
+    <string name="keys_back">Diese Schlüssel gelten auch über die gekoppelten PCs</string>
     <string name="update_failed">Das Update der Programme ging nicht, die vorige Version läuft weiter: %1$s</string>
     <string name="licenses">Lizenzen</string>
     <string name="trouble_timeout">Der PC hat nicht rechtzeitig geantwortet. Ist er an und in diesem Netz oder über das VPN erreichbar?</string>
@@ -75,9 +75,9 @@
     <string name="event_tunnel_ended">Verbindung zum PC beendet</string>
     <string name="event_gap">nicht beobachtet, Ursache nicht bekannt</string>
     <string name="show_phone">Roam auf dem Telefon zeigen</string>
-    <string name="show_computer">Roam auf dem PC zeigen</string>
+    <string name="show_computer">Roam auf %1$s zeigen</string>
     <string name="phone_roam">Roam auf diesem Telefon</string>
-    <string name="computer_roam">Roam auf dem PC</string>
+    <string name="computer_roam">Roam auf %1$s</string>
     <string name="again">Jetzt erneut versuchen</string>
     <string name="to_phone">Zum Telefon wechseln</string>
     <string name="close">Schließen</string>
@@ -90,10 +90,9 @@
     <string name="setup_backup">Roams Daten werden gesichert …</string>
     <string name="paired_none">Es ist kein PC gekoppelt.</string>
     <string name="pair_new">PC koppeln</string>
-    <string name="pair_anew">Neu koppeln oder umbenennen</string>
+    <string name="pair_anew">Neu koppeln</string>
     <string name="sign_in_missing">Anmeldung fehlt?</string>
     <string name="link_note">Wenn das Roam des PCs hier „Signed out“ zeigt: dort pi-roam ausführen und den angezeigten Link einfügen.</string>
-    <string name="unpair_ask">Dieses Telefon beendet die Verbindung und vergisst den PC und die Anmeldung an dessen Roam.\n\nAm PC ändert sich nichts. Um auch dort die Zugriffe zurückzunehmen:\n• in ~/.ssh/authorized_keys die Zeile löschen, die auf pi-roam-phone endet\n• in ~/.ssh/pi-roam-phones die Dateien mit dem Namen %1$s löschen\n• in dessen Roam die Anmeldung dieses Telefons beenden (Deine Einstellungen → Anmeldungen)</string>
     <string name="pair_unclear">Die letzte Kopplung wurde unterbrochen, ihr Ausgang ist nicht bekannt. Noch einmal koppeln, das ersetzt, was sie hinterlassen hat.</string>
     <string name="background">Im Hintergrund laufen</string>
     <string name="background_note">Android beendet Apps, bei denen es Akku spart. Beides hier hilft, dass Roam weiterläuft.</string>
@@ -111,8 +110,6 @@
     <string name="diagnosis_show">Anzeigen</string>
     <string name="diagnosis_share">Angezeigtes teilen</string>
     <string name="diagnosis_storage">Freier Speicher: %1$d MB</string>
-    <string name="diagnosis_paired_up">Ein PC ist gekoppelt, verbunden</string>
-    <string name="diagnosis_paired_down">Ein PC ist gekoppelt, nicht verbunden</string>
     <string name="diagnosis_starts">Starts und Stopps</string>
     <string name="diagnosis_tunnel">Verbindung zum PC</string>
     <string name="diagnosis_gaps">Beobachtungslücken</string>
@@ -132,4 +129,14 @@
     <string name="download_missed">Dieser Download lässt sich in der App nicht speichern.</string>
     <string name="download_gone">Die App wurde zwischendurch beendet, die Datei ist weg. In Roam noch einmal auf Herunterladen tippen.</string>
     <string name="download_nowhere">Dieses Telefon hat keine App, um einen Ort zu wählen.</string>
+    <string name="unpair_ask">Dieses Telefon beendet die Verbindung und vergisst den PC und die Anmeldung an dessen Roam. Andere gekoppelte PCs bleiben.\n\nAm PC ändert sich nichts. Um auch dort die Zugriffe zurückzunehmen:\n• in ~/.ssh/authorized_keys die Zeile löschen, die auf pi-roam-phone endet\n• in ~/.ssh/pi-roam-phones die Dateien mit dem Namen %1$s löschen\n• in dessen Roam die Anmeldung dieses Telefons beenden (Deine Einstellungen → Anmeldungen)</string>
+    <string name="unpair_title">Kopplung mit %1$s aufheben</string>
+    <string name="tab_name">Name des Tabs, z. B. S1</string>
+    <string name="bad_title">Dem Tab einen Namen mit höchstens 24 Zeichen geben</string>
+    <string name="title_taken">Diesen Namen hat schon ein anderer PC</string>
+    <string name="rename_tab">Tab umbenennen</string>
+    <string name="pair_more">Weiteren PC koppeln</string>
+    <string name="pair_again">%1$s neu koppeln</string>
+    <string name="diagnosis_computer">Roam auf einem PC</string>
+    <string name="diagnosis_paired">Gekoppelte PCs: %1$d, verbunden: %2$d</string>
 </resources>
